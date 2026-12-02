@@ -1,0 +1,82 @@
+// ==============================================================
+// Name:    collect/net
+// Goal:    Network helpers for the collector and the remote checks:
+//          fetch without credentials under a timeout, read a capped body,
+//          run tasks a few at a time.
+// Exports: TIMEOUT_MS, fetchOmit, readCapped, mapLimit, errorText,
+//          looksLikeHtml
+// ==============================================================
+
+/** Timeout of one request, body included. */
+export const TIMEOUT_MS = 8000;
+
+/** fetch() with credentials omitted and an 8 s timeout. Rejects like fetch. */
+export function fetchOmit(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    credentials: 'omit',
+    redirect: 'follow',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+/** The message of a thrown value. */
+export function errorText(err: unknown): string {
+  return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+}
+
+/**
+ * Reads at most `maxBytes` of the body as UTF-8. `bytes` is the
+ * Content-Length when given, else the bytes read. Rejects on a network error.
+ */
+export async function readCapped(
+  res: Response,
+  maxBytes: number,
+): Promise<{ text: string; bytes: number; truncated: boolean }> {
+  const declared = Number(res.headers.get('content-length'));
+  if (!res.body) {
+    const text = await res.text();
+    return { text, bytes: declared || text.length, truncated: false };
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let read = 0;
+  let truncated = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const room = maxBytes - read;
+    const chunk = value.byteLength > room ? value.subarray(0, room) : value;
+    text += decoder.decode(chunk, { stream: true });
+    read += chunk.byteLength;
+    if (value.byteLength > room) {
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+  }
+  text += decoder.decode();
+  return { text, bytes: declared > 0 ? declared : read, truncated };
+}
+
+/** True when the content type or the start of `text` says HTML. */
+export function looksLikeHtml(contentType: string | null, text: string): boolean {
+  if (contentType && /html/i.test(contentType)) return true;
+  return /^\s*(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(text.slice(0, 512));
+}
+
+/** Runs `task` on each item, `limit` at a time, results in input order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
