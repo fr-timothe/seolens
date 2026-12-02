@@ -3,7 +3,8 @@
 // Goal:    Run SEOLens's unlisted scripts in a page's tab with
 //          scripting.executeScript: the collector, the MAIN-world perf
 //          script and the in-page highlight layer.
-// Exports: HIGHLIGHT_GLOBAL, runCollector, runPerf, runHighlight
+// Exports: HIGHLIGHT_GLOBAL, runCollector, runPerf, runHighlight,
+//          removeHighlight
 // Depends: wxt/browser, collect/collect-page, model/*
 // ==============================================================
 import { browser } from 'wxt/browser';
@@ -46,6 +47,26 @@ export async function runHighlight(tabId: number, target: HighlightTarget, toggl
       return api ? api(shown, flip) : false;
     },
     args: [HIGHLIGHT_GLOBAL, target, toggle],
+  });
+  return first?.result === true;
+}
+
+/**
+ * Removes the highlight layer from the page of `tabId` when it is there,
+ * without injecting it. Resolves with whether a layer was found; rejects
+ * like runCollector (the activeTab grant may be gone).
+ */
+export async function removeHighlight(tabId: number): Promise<boolean> {
+  const [first] = await browser.scripting.executeScript({
+    target: { tabId },
+    // Serialised into the page: it may only use its arguments.
+    func: (name: string, off: HighlightTarget): boolean => {
+      const api = (globalThis as unknown as Record<string, ((t: HighlightTarget, f: boolean) => boolean) | undefined>)[name];
+      if (!api) return false;
+      api(off, false);
+      return true;
+    },
+    args: [HIGHLIGHT_GLOBAL, { kind: 'off' }],
   });
   return first?.result === true;
 }
