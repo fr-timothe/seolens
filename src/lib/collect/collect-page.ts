@@ -3,12 +3,13 @@
 // Goal:    Everything the collector returns for the current page: the
 //          live DOM, the raw HTML, the origin's text files and the status
 //          of internal links and same-origin hreflang alternates. Runs in
-//          the page (isolated world); uses no extension API.
+//          the page (isolated world); uses no extension API. Requests stay
+//          on the page's origin and none starts after the network budget.
 // Exports: CollectedPage, MAX_LINK_CHECKS, collectPage
-// Depends: collect/*, remote, model/snapshot
+// Depends: collect/*, model/snapshot
 // ==============================================================
 import type { PageSnapshot } from '../model/snapshot';
-import { checkHreflangAlternates, checkLinkStatus } from '../remote';
+import { deadlineFrom } from './budget';
 import { readContrast } from './contrast';
 import { readDocFacts } from './doc-facts';
 import { fetchRawPage } from './fetch-page';
@@ -19,6 +20,7 @@ import { readJsonLd, rawJsonLd } from './json-ld';
 import { internalTargets, rawHrefs, readLinks } from './links';
 import { readMainText } from './main-text';
 import { createSelectorBuilder } from './selector';
+import { checkSameOriginAlternates, checkSameOriginLinks } from './status';
 import { isVisible } from './visible';
 
 /** A snapshot without what the background adds: the browser and the MAIN-world perf facts. */
@@ -32,11 +34,12 @@ export async function collectPage(doc: Document = document): Promise<CollectedPa
   const url = doc.location.href;
   const origin = doc.location.origin;
   const takenAt = Date.now();
+  const deadline = deadlineFrom(takenAt);
 
   // Requests first, so they run while the DOM is read.
-  const rawPromise = fetchRawPage(url);
+  const rawPromise = fetchRawPage(url, deadline);
   const files = Promise.all(
-    ['/robots.txt', '/llms.txt', '/llms-full.txt'].map((path) => fetchTextFile(origin + path)),
+    ['/robots.txt', '/llms.txt', '/llms-full.txt'].map((path) => fetchTextFile(origin + path, deadline)),
   );
 
   const selectorOf = createSelectorBuilder(doc);
@@ -53,9 +56,9 @@ export async function collectPage(doc: Document = document): Promise<CollectedPa
 
   const targets = internalTargets(links, origin, MAX_LINK_CHECKS);
   const toCheck = sameOriginToCheck(hreflang);
-  const [checked, alternates, [robotsTxt, llmsTxt, llmsFullTxt]] = await Promise.all([
-    checkLinkStatus(targets.urls),
-    checkHreflangAlternates(toCheck.map((i) => hreflang[i]!), url),
+  const [status, alternates, [robotsTxt, llmsTxt, llmsFullTxt]] = await Promise.all([
+    checkSameOriginLinks(targets.urls, deadline),
+    checkSameOriginAlternates(toCheck.map((i) => hreflang[i]!), url, deadline),
     files,
   ]);
   toCheck.forEach((index, n) => {
@@ -75,7 +78,7 @@ export async function collectPage(doc: Document = document): Promise<CollectedPa
     llmsFullTxt: llmsFullTxt!,
     headings,
     links,
-    linkStatus: { checked, skipped: targets.skipped },
+    linkStatus: { checked: status.checked, skipped: targets.skipped + status.unchecked },
     hreflang,
     jsonLd,
     text,
