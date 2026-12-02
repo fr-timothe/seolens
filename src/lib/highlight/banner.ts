@@ -7,11 +7,30 @@
 // ==============================================================
 import { LINK_COLORS, LINK_KINDS, LINK_LABELS, type LinkKind } from './colors';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
 // Lucide "highlighter" (ISC, credited in CREDITS.md).
-const HIGHLIGHTER_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-  'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
+const HIGHLIGHTER_PATHS = ['m9 11-6 6v3h9l3-3', 'm22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4'];
+
+/** The highlighter icon, built node by node: no innerHTML, so a Trusted Types page cannot block it. */
+function highlighterIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  const attrs: Record<string, string> = {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2.5',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  };
+  for (const [name, value] of Object.entries(attrs)) svg.setAttribute(name, value);
+  for (const d of HIGHLIGHTER_PATHS) {
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string, text = ''): HTMLElementTagNameMap[K] {
   const node = doc.createElement(tag);
@@ -26,8 +45,7 @@ export function renderBanner(root: ShadowRoot, message: string, onBack: () => vo
   const banner = el(doc, 'div', 'banner');
   banner.setAttribute('role', 'status');
   const badge = el(doc, 'span', 'badge');
-  // Static markup from this file, never page data.
-  badge.innerHTML = HIGHLIGHTER_SVG;
+  badge.appendChild(highlighterIcon(doc));
   const back = el(doc, 'button', 'back', 'Back to the report');
   back.type = 'button';
   back.addEventListener('click', onBack);

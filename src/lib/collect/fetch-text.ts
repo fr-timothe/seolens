@@ -6,18 +6,19 @@
 // Depends: collect/net, model/snapshot
 // ==============================================================
 import type { FetchedText } from '../model/snapshot';
-import { failedFetch, fetchOmit, looksLikeHtml, readCapped } from './net';
+import { failedFetch, fetchSameOrigin, looksLikeHtml, readCapped } from './net';
 
 export const MAX_TEXT_BYTES = 512 * 1024;
 
 /**
- * Fetches `url` without credentials. Never rejects: a failed request gives
- * status 0 and `error`; a redirect to another origin also sets `redirected`.
+ * Fetches `url` without credentials, never leaving its origin. Never
+ * rejects: a failed request gives status 0 and `error`; a redirect to
+ * another origin also sets `redirected`. No redirect probe after `deadline`.
  */
-export async function fetchTextFile(url: string): Promise<FetchedText> {
+export async function fetchTextFile(url: string, deadline?: number): Promise<FetchedText> {
   const empty = { text: null, truncated: false, bytes: 0 };
   try {
-    const res = await fetchOmit(url);
+    const res = await fetchSameOrigin(url);
     const contentType = res.headers.get('content-type');
     const base = { url, status: res.status, finalUrl: res.url || url, redirected: res.redirected, contentType };
     if (!res.ok) {
@@ -28,6 +29,6 @@ export async function fetchTextFile(url: string): Promise<FetchedText> {
     if (looksLikeHtml(contentType, body.text)) return { ...base, ok: false, ...empty };
     return { ...base, ok: true, ...body };
   } catch (err) {
-    return { url, status: 0, ok: false, finalUrl: url, contentType: null, ...empty, ...(await failedFetch(url, err)) };
+    return { url, status: 0, ok: false, finalUrl: url, contentType: null, ...empty, ...(await failedFetch(url, err, deadline)) };
   }
 }

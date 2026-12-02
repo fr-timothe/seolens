@@ -56,9 +56,13 @@ export async function openReportTab(tabId: number, page?: string): Promise<void>
   await browser.windows.update(pageTab.windowId, { focused: true });
 }
 
-/** Drops every `report:<id>` key that points at the closed tab `reportTabId`. */
-export async function forgetReportTab(reportTabId: number): Promise<void> {
+/**
+ * Drops every `report:<id>` key that points at the closed tab
+ * `reportTabId`. Resolves with the ids of the page tabs it reported on.
+ */
+export async function forgetReportTab(reportTabId: number): Promise<number[]> {
   const all = await browser.storage.session.get(null);
   const keys = Object.keys(all).filter((key) => key.startsWith('report:') && all[key] === reportTabId);
   if (keys.length) await browser.storage.session.remove(keys);
+  return keys.map((key) => Number(key.slice('report:'.length)));
 }

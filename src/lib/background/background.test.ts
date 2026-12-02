@@ -1,12 +1,15 @@
 // ==============================================================
 // Name:    background/background.test
 // Goal:    Unit tests of the background's pure parts: restricted pages,
-//          the error mapping, report URLs and link highlighting colours.
+//          the error mapping, report URLs, link highlighting colours,
+//          report eviction and failure badges.
 // Depends: bun:test, background/*, highlight/colors
 // ==============================================================
 import { describe, expect, test } from 'bun:test';
 import { linkKind } from '../highlight/colors';
+import { FAIL_BADGE, failureBadge } from './badge';
 import { isRestrictedUrl, toFailure } from './errors';
+import { isQuotaError, pickEvictions, type StoredEntry } from './evict';
 import { linkPage } from './menus';
 import { reportUrl } from './report-tab';
 
@@ -73,5 +76,49 @@ describe('linkKind', () => {
     expect(linkKind(['ugc', 'nofollow'])).toBe('ugc');
     expect(linkKind(['nofollow'])).toBe('nofollow');
     expect(linkKind(['noopener'])).toBe('plain');
+  });
+});
+
+describe('pickEvictions', () => {
+  const entry = (tabId: number, stale: boolean, takenAt: number, size = 100): StoredEntry => ({ tabId, stale, takenAt, size });
+
+  test('nothing when there is room', () => {
+    expect(pickEvictions([entry(1, true, 1)], 0)).toEqual([]);
+  });
+
+  test('stale reports first, then the oldest, until enough is freed', () => {
+    const entries = [entry(1, false, 10), entry(2, true, 30), entry(3, false, 5), entry(4, true, 20)];
+    expect(pickEvictions(entries, 150)).toEqual([4, 2]);
+    expect(pickEvictions(entries, 250)).toEqual([4, 2, 3]);
+  });
+
+  test('every report when they do not free enough together', () => {
+    expect(pickEvictions([entry(1, false, 1), entry(2, false, 2)], 1000)).toEqual([1, 2]);
+  });
+
+  test('quota errors', () => {
+    expect(isQuotaError(new Error('Session storage quota bytes exceeded. Values were not stored.'))).toBe(true);
+    expect(isQuotaError(new Error('No tab with id: 3'))).toBe(false);
+  });
+});
+
+describe('failureBadge', () => {
+  test('a closed tab shows nothing', () => {
+    expect(failureBadge({ ok: false, code: 'closed', message: 'No tab with id: 3.' })).toBeNull();
+  });
+
+  test('each other code says why in plain words', () => {
+    expect(failureBadge({ ok: false, code: 'restricted-page', message: 'x' })).toEqual({
+      text: FAIL_BADGE,
+      title: "SEOLens can't read this page: browsers don't let extensions read their own pages.",
+    });
+    expect(failureBadge({ ok: false, code: 'no-access', message: 'x' })).toEqual({
+      text: FAIL_BADGE,
+      title: 'SEOLens needs a click on its icon on this page first.',
+    });
+    expect(failureBadge({ ok: false, code: 'failed', message: 'boom' })).toEqual({
+      text: '!',
+      title: 'SEOLens could not analyse this page: boom',
+    });
   });
 });

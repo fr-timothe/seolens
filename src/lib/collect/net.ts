@@ -3,8 +3,8 @@
 // Goal:    Network helpers for the collector and the remote checks:
 //          fetch without credentials under a timeout, read a capped body,
 //          run tasks a few at a time.
-// Exports: TIMEOUT_MS, CROSS_ORIGIN_REDIRECT, fetchOmit, readCapped,
-//          mapLimit, errorText, looksLikeHtml, failedFetch
+// Exports: TIMEOUT_MS, CROSS_ORIGIN_REDIRECT, fetchOmit, fetchSameOrigin,
+//          readCapped, mapLimit, errorText, looksLikeHtml, failedFetch
 // ==============================================================
 
 /** Timeout of one request, body included. */
@@ -21,15 +21,32 @@ export function fetchOmit(url: string, init: RequestInit = {}): Promise<Response
   });
 }
 
+/**
+ * fetchOmit for the collector: a redirect to another origin fails before
+ * that hop is sent (Fetch spec, mode "same-origin"), so the page's site is
+ * the only one asked; same-origin redirects are followed. Content scripts
+ * fetch with the page's origin in Chrome and in Firefox MV3 (Firefox 101+).
+ * Rejects like fetch, also on a cross-origin redirect.
+ */
+export function fetchSameOrigin(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetchOmit(url, { ...init, mode: 'same-origin' });
+}
+
 /** `error` of a request that redirected to an origin it may not read (CORS). */
 export const CROSS_ORIGIN_REDIRECT = 'Redirected to another origin';
 
 /**
  * Why a request to `url` failed with `err`: a cross-origin redirect (a fetch
- * would fail on CORS) is told apart by asking again without following it.
- * Never rejects.
+ * would fail on CORS or on mode "same-origin") is told apart by asking again
+ * without following it. Past `deadline` (epoch ms), it does not ask again and
+ * gives `err`. Never rejects.
  */
-export async function failedFetch(url: string, err: unknown): Promise<{ redirected: boolean; error: string }> {
+export async function failedFetch(
+  url: string,
+  err: unknown,
+  deadline?: number,
+): Promise<{ redirected: boolean; error: string }> {
+  if (deadline !== undefined && Date.now() >= deadline) return { redirected: false, error: errorText(err) };
   try {
     const res = await fetch(url, {
       method: 'HEAD',
