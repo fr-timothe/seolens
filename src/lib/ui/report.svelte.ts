@@ -8,9 +8,9 @@
 //          ui/merge, ui/env
 // ==============================================================
 import { browser } from 'wxt/browser';
-import { analyse, highlight } from '../messaging/api';
+import { analyse, highlight, measurePerf } from '../messaging/api';
 import type { Failure } from '../messaging/messages';
-import type { PageSnapshot, StoredReport } from '../model/snapshot';
+import type { PageSnapshot, PerfFacts, StoredReport } from '../model/snapshot';
 import type { HighlightTarget, TestAction, TestResult } from '../model/types';
 import { checkHreflangAlternates, checkLinkStatus } from '../remote';
 import { loadReport, onReportChange, saveReport } from '../storage';
@@ -38,6 +38,8 @@ export class ReportState {
   checking = $state<string | null>(null);
   /** The last failure of an action on the page, shown as a banner. */
   failure = $state.raw<Failure | null>(null);
+  /** Core Web Vitals read again while the Core Web Vitals page is open; null until the first reading. */
+  livePerf = $state.raw<PerfFacts | null>(null);
 
   results: TestResult[] = $derived(this.report ? computeResults(this.report) : []);
 
@@ -120,6 +122,26 @@ export class ReportState {
         if (!response.ok) this.failure = response;
       })
       .catch((error: unknown) => (this.failure = failed(error)));
+  }
+
+  /**
+   * Reads the page's Core Web Vitals every `everyMs` into `livePerf`, while the page's tab is open.
+   * Returns the function that stops. Failed readings are ignored: the stored values stay.
+   */
+  pollPerf(everyMs = 2000): () => void {
+    const tabId = this.tabId;
+    if (this.preview || tabId === null) return () => {};
+    const read = (): void => {
+      if (this.tabClosed) return;
+      measurePerf(tabId)
+        .then((response) => {
+          if (response.ok) this.livePerf = response.perf;
+        })
+        .catch(() => {});
+    };
+    read();
+    const timer = setInterval(read, everyMs);
+    return () => clearInterval(timer);
   }
 
   /** Hides a "Not checked" test from this report's counts, and saves that. */

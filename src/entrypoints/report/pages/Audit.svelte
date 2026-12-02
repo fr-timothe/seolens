@@ -10,6 +10,7 @@
 <script lang="ts">
   import Button from '../../../components/Button.svelte';
   import Icon from '../../../components/Icon.svelte';
+  import SearchBox from '../../../components/SearchBox.svelte';
   import PageHead from '../../../components/PageHead.svelte';
   import Section from '../../../components/Section.svelte';
   import StatusIcon from '../../../components/StatusIcon.svelte';
@@ -91,11 +92,7 @@
       </label>
     {/each}
   </fieldset>
-  <label class="search">
-    <Icon name="search" size={16} colour="var(--ink-3)" />
-    <span class="visually-hidden">Filter tests</span>
-    <input type="search" placeholder="Filter tests" bind:value={query} />
-  </label>
+  <SearchBox label="Filter tests" bind:value={query} width={240} />
 </div>
 
 {#each groups as group (group.status)}
@@ -194,37 +191,6 @@
 
   .toggle-count {
     font-weight: 700;
-  }
-
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 240px;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--surface);
-  }
-
-  .search:has(input:focus-visible) {
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
-
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    background: none;
-    color: var(--ink);
-    font: inherit;
-    font-size: 14px;
-    outline: none;
-  }
-
-  .search input::placeholder {
-    color: var(--ink-3);
   }
 
   .nothing {
