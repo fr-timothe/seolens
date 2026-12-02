@@ -33,8 +33,9 @@ async function saveWithRoom(report: StoredReport): Promise<void> {
 }
 
 /**
- * Analyses `tabId` and stores the report. Keeps `skipped` and `selection`
- * of a stored report of the same URL. Never rejects: failures are returned.
+ * Analyses `tabId` and stores the report. Keeps `skipped` of a stored
+ * report of the same URL; drops `selection`, which only the readability
+ * menu sets, after its own analysis. Never rejects: failures are returned.
  */
 export async function analyseTab(tabId: number): Promise<AnalyseResponse> {
   let url: string | undefined;
@@ -51,10 +52,7 @@ export async function analyseTab(tabId: number): Promise<AnalyseResponse> {
     const snapshot: PageSnapshot = { ...page, browser: browserName(), perf };
     const previous = await loadReport(tabId);
     const report: StoredReport = { tabId, snapshot };
-    if (previous && previous.snapshot.url === snapshot.url) {
-      if (previous.skipped) report.skipped = previous.skipped;
-      if (previous.selection !== undefined) report.selection = previous.selection;
-    }
+    if (previous?.skipped && previous.snapshot.url === snapshot.url) report.skipped = previous.skipped;
     await saveWithRoom(report);
     return { ok: true, report };
   } catch (err) {
