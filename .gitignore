@@ -3,3 +3,7 @@ node_modules/
 .wxt/
 dist/
 *.zip
+
+# Generated FigCraft run script and check renders
+design/.build/
+__pycache__/
