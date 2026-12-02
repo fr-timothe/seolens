@@ -5,6 +5,7 @@
 // ==============================================================
 import { describe, expect, test } from 'bun:test';
 import { linksChecks } from './links';
+import { CROSS_ORIGIN_REDIRECT } from '../../collect/net';
 import { blankSnapshot, byId, ids } from '../test-snapshot';
 import type { LinkFact } from '../../model/snapshot';
 
@@ -45,6 +46,31 @@ describe('linksChecks', () => {
     expect(byId(r, 'links.internal-redirects')).toMatchObject({ status: 'warn', fix: 'Link straight to /b2.' });
     expect(byId(r, 'links.internal-skipped').status).toBe('info');
     expect(r.some((t) => t.id === 'links.internal-ok')).toBe(false);
+  });
+
+  test('a link that redirects to another site warns as a redirect, not as broken', () => {
+    const s = blankSnapshot();
+    s.links = [link('https://site.example/go')];
+    s.linkStatus = {
+      checked: [
+        {
+          url: 'https://site.example/go',
+          status: 0,
+          redirected: true,
+          finalUrl: 'https://site.example/go',
+          error: CROSS_ORIGIN_REDIRECT,
+        },
+      ],
+      skipped: 0,
+    };
+    const r = linksChecks(s);
+    expect(r.some((t) => t.id === 'links.internal-broken')).toBe(false);
+    expect(byId(r, 'links.internal-redirects')).toMatchObject({
+      status: 'warn',
+      found: '/go → another site (not followed)',
+      fix: 'Link straight to where each link lands.',
+    });
+    expect(byId(r, 'links.internal-ok').status).toBe('pass');
   });
 
   test('external links wait for permission, then broken ones warn', () => {

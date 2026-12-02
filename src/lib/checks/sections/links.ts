@@ -4,11 +4,14 @@
 //          the user allows their sites, links without text, javascript:
 //          links and rel values.
 // Exports: linksChecks, EXTERNAL_ORIGINS_MAX
-// Depends: model/snapshot, checks/result, checks/format, origin-pattern
+// Depends: model/snapshot, checks/result, checks/format, checks/cross-origin,
+//          collect/budget, origin-pattern
 // ==============================================================
 import type { TestResult } from '../../model/types';
 import type { LinkFact, LinkStatus, PageSnapshot } from '../../model/snapshot';
 import { makeTest, showOnPage, skipAction } from '../result';
+import { NETWORK_BUDGET_MS } from '../../collect/budget';
+import { leftOrigin } from '../cross-origin';
 import { num, plural, quoted } from '../format';
 import { originPattern } from '../../origin-pattern';
 
@@ -17,7 +20,13 @@ const S = 'links';
 /** At most 30 origins in one permission prompt: a longer list is hard to read and to trust. */
 export const EXTERNAL_ORIGINS_MAX = 30;
 
-const isBroken = (l: LinkStatus): boolean => l.status === 0 || l.status >= 400;
+/** No answer or an error status; a redirect to another site is not broken, only not followed. */
+const isBroken = (l: LinkStatus): boolean => !leftOrigin(l) && (l.status === 0 || l.status >= 400);
+
+/** Where a redirect ends, in short; "another site" when SEOLens did not follow it. */
+function landing(l: LinkStatus, origin: string): string {
+  return leftOrigin(l) ? 'another site (not followed)' : short(l.finalUrl, origin);
+}
 
 function short(url: string, origin: string): string {
   try {
@@ -67,9 +76,12 @@ function internalTests(s: PageSnapshot): TestResult[] {
       makeTest(S, 'internal-redirects', 'warn', one ? 'An internal link redirects' : `${redirects.length} internal links redirect`, {
         measure: one ? 'Redirect' : plural(redirects.length, 'link'),
         says: `${one && text ? `${quoted(text)} goes` : 'These links go'} through a redirect. Each one costs a request, for visitors and crawlers.`,
-        found: redirects.map((l) => `${short(l.url, s.origin)} → ${short(l.finalUrl, s.origin)}`).join('\n'),
+        found: redirects.map((l) => `${short(l.url, s.origin)} → ${landing(l, s.origin)}`).join('\n'),
         mono: true,
-        fix: one ? `Link straight to ${short(one.finalUrl, s.origin)}.` : 'Link straight to the final URLs listed above.',
+        fix:
+          one && !leftOrigin(one)
+            ? `Link straight to ${short(one.finalUrl, s.origin)}.`
+            : 'Link straight to where each link lands.',
         ...actionFor(s, redirects.map((l) => l.url), 'Links that redirect'),
       }),
     );
@@ -88,7 +100,7 @@ function internalTests(s: PageSnapshot): TestResult[] {
   if (s.linkStatus.skipped > 0) {
     out.push(
       makeTest(S, 'internal-skipped', 'info', `${plural(s.linkStatus.skipped, 'internal URL')} not checked`, {
-        found: 'SEOLens checks the first 100 unique internal URLs',
+        found: `SEOLens checks the first 100 unique internal URLs, and starts none after ${NETWORK_BUDGET_MS / 1000} seconds`,
       }),
     );
   }

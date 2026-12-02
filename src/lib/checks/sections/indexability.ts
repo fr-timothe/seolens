@@ -4,11 +4,13 @@
 //          X-Robots-Tag, canonical, robots.txt for Googlebot, language.
 // Exports: indexabilityChecks
 // Depends: model/snapshot, checks/result, checks/format,
-//          checks/robots-directives, checks/robots-txt, checks/lang-codes
+//          checks/robots-directives, checks/robots-txt, checks/lang-codes,
+//          checks/cross-origin
 // ==============================================================
 import type { TestResult } from '../../model/types';
 import type { PageSnapshot } from '../../model/snapshot';
 import { makeTest } from '../result';
+import { leftOrigin } from '../cross-origin';
 import { httpStatusText, joinWords, pathOf } from '../format';
 import { GOOGLE_AGENTS, blocksFollow, blocksIndex, parseDirectives, parseXRobotsTag } from '../robots-directives';
 import { parseRobots, robotsAccess, robotsVerdict, ruleText } from '../robots-txt';
@@ -29,7 +31,11 @@ function statusTest(s: PageSnapshot): TestResult {
       found: s.raw.error ?? 'The browser did not report it, and fetching the page again failed',
     });
   }
-  const redirect = s.raw.redirected ? `, the raw fetch ended at ${s.raw.finalUrl}` : ', no redirect';
+  const redirect = leftOrigin(s.raw)
+    ? ', the raw fetch redirects to another site'
+    : s.raw.redirected
+      ? `, the raw fetch ended at ${s.raw.finalUrl}`
+      : ', no redirect';
   if (status >= 200 && status < 300) {
     return makeTest(S, 'status', 'pass', `Returns HTTP ${status}`, { found: `${httpStatusText(status)}${redirect}` });
   }
