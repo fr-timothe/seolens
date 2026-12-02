@@ -2,8 +2,10 @@
 // Name:    collect/links
 // Goal:    The a[href] links of the live page with their text, rel and
 //          whether the raw HTML has them; and the internal URLs whose
-//          status the collector checks.
-// Exports: MAX_LINKS, rawHrefs, readLinks, internalTargets
+//          status the collector checks. Long hrefs are cut, so one page
+//          cannot fill storage.session.
+// Exports: MAX_LINKS, MAX_HREF, TRUNCATED_MARK, capHref, isTruncatedHref,
+//          rawHrefs, readLinks, internalTargets
 // Depends: collect/doc-facts, collect/text, collect/url, collect/selector,
 //          model/snapshot
 // ==============================================================
@@ -15,6 +17,23 @@ import { isHttpUrl, resolveUrl, stripFragment } from './url';
 
 /** Links kept in a snapshot; a page with more keeps the first ones. */
 export const MAX_LINKS = 5000;
+/** Characters of an href kept (2,048, the longest URL crawlers commonly take). */
+export const MAX_HREF = 2048;
+/**
+ * Ends a cut href. A resolved http(s) URL never holds a raw "…" (the URL
+ * parser percent-encodes it), so the mark cannot clash with a real href.
+ */
+export const TRUNCATED_MARK = '…';
+
+/** `href`, cut to MAX_HREF characters with TRUNCATED_MARK last when longer. */
+export function capHref(href: string): string {
+  return href.length > MAX_HREF ? href.slice(0, MAX_HREF - 1) + TRUNCATED_MARK : href;
+}
+
+/** True when `href` was cut by capHref: it is not a real URL and must not be fetched. */
+export function isTruncatedHref(href: string): boolean {
+  return href.length === MAX_HREF && href.endsWith(TRUNCATED_MARK);
+}
 
 /** Resolved hrefs of the a[href] elements of `doc`, against `base`. */
 export function rawHrefs(doc: Document, base: string): Set<string> {
@@ -43,7 +62,8 @@ function accessibleText(a: Element): Pick<LinkFact, 'text' | 'textSource'> {
 }
 
 /**
- * The links of `doc` (the live page at `pageUrl`), MAX_LINKS at most.
+ * The links of `doc` (the live page at `pageUrl`), MAX_LINKS at most, each
+ * href cut by capHref.
  * `inRaw` is true when `raw` holds the same resolved href; when the raw HTML
  * could not be read (`raw` null) it is true, so no link is blamed on JavaScript.
  */
@@ -63,7 +83,7 @@ export function readLinks(
       const isScript = parsed?.protocol === 'javascript:';
       const href = isScript || !resolved ? attr : resolved;
       return {
-        href,
+        href: capHref(href),
         ...accessibleText(a),
         rel: relTokens(a),
         internal: parsed !== null && parsed.host === host && isHttpUrl(resolved!),
@@ -76,7 +96,8 @@ export function readLinks(
 
 /**
  * Unique same-origin http(s) URLs of `links`, fragments removed, in page
- * order: the first `max` to check and how many more were left out.
+ * order: the first `max` to check and how many more were left out. Cut
+ * hrefs are neither checked nor counted.
  */
 export function internalTargets(
   links: LinkFact[],
@@ -85,7 +106,7 @@ export function internalTargets(
 ): { urls: string[]; skipped: number } {
   const unique = new Set<string>();
   for (const link of links) {
-    if (!isHttpUrl(link.href)) continue;
+    if (!isHttpUrl(link.href) || isTruncatedHref(link.href)) continue;
     const url = stripFragment(link.href);
     if (new URL(url).origin === origin) unique.add(url);
   }
