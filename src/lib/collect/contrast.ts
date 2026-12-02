@@ -3,7 +3,7 @@
 // Goal:    Text and background colour pairs of the visible text, as the
 //          reader sees them: the text colour blended over the effective
 //          background, grouped by (fg, bg, large).
-// Exports: MAX_ELEMENTS, isLargeText, readContrast
+// Exports: MAX_ELEMENTS, isLargeText, canvasBackground, readContrast
 // Depends: collect/color, collect/text, collect/selector, model/snapshot
 // ==============================================================
 import type { ContrastFacts, ContrastPair } from '../model/snapshot';
@@ -19,6 +19,24 @@ const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas'
 /** WCAG large text: at least 24 px, or at least 18.66 px and bold (700+). */
 export function isLargeText(fontSizePx: number, fontWeight: number): boolean {
   return fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
+}
+
+const LIGHT_SCHEMES = new Set(['normal', 'light']);
+
+/**
+ * The colour behind an element that no ancestor paints: white when the
+ * root's computed `color-scheme` and the color-scheme meta (null when
+ * absent) allow light only; null when the browser may paint a dark canvas.
+ */
+export function canvasBackground(colorScheme: string, metaScheme: string | null): Rgba | null {
+  const lightOnly = (value: string): boolean =>
+    value
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => token && token !== 'only')
+      .every((token) => LIGHT_SCHEMES.has(token));
+  return lightOnly(colorScheme) && lightOnly(metaScheme ?? '') ? { ...WHITE } : null;
 }
 
 function directText(el: Element): string {
@@ -50,7 +68,8 @@ function makeCanvasParser(doc: Document): (value: string) => Rgba | null {
 /**
  * Colour pairs of the visible text of `doc` (live DOM only: it reads
  * computed styles). Text over a background image or gradient is skipped
- * and counted; an element's own opacity is ignored.
+ * and counted, and so is text over no painted background on a page that
+ * may be dark (canvasBackground); an element's own opacity is ignored.
  */
 export function readContrast(
   doc: Document,
@@ -62,21 +81,24 @@ export function readContrast(
   const canvasColor = makeCanvasParser(doc);
   const color = (value: string): Rgba => parseCssColor(value) ?? canvasColor(value) ?? { ...WHITE, a: 0 };
 
-  // Effective background per element, shared by its descendants; 'image' when unmeasurable.
-  const backgrounds = new Map<Element, Rgba | 'image'>();
-  const background = (el: Element | null): Rgba | 'image' => {
-    if (!el) return WHITE;
+  const metaScheme = doc.querySelector('meta[name="color-scheme" i]')?.getAttribute('content') ?? null;
+  const canvas = canvasBackground(view.getComputedStyle(doc.documentElement).colorScheme ?? '', metaScheme);
+
+  // Effective background per element, shared by its descendants; 'skip' when unmeasurable.
+  const backgrounds = new Map<Element, Rgba | 'skip'>();
+  const background = (el: Element | null): Rgba | 'skip' => {
+    if (!el) return canvas ?? 'skip';
     const known = backgrounds.get(el);
     if (known) return known;
     const style = view.getComputedStyle(el);
-    let result: Rgba | 'image';
-    if (style.backgroundImage && style.backgroundImage !== 'none') result = 'image';
+    let result: Rgba | 'skip';
+    if (style.backgroundImage && style.backgroundImage !== 'none') result = 'skip';
     else {
       const own = color(style.backgroundColor);
       if (own.a >= 1) result = own;
       else {
         const below = background(el.parentElement);
-        result = below === 'image' ? 'image' : own.a === 0 ? below : blendOver(own, below);
+        result = below === 'skip' ? 'skip' : own.a === 0 ? below : blendOver(own, below);
       }
     }
     backgrounds.set(el, result);
@@ -94,7 +116,7 @@ export function readContrast(
     const text = directText(node);
     if (!text || !isVisible(node)) continue;
     const bg = background(node);
-    if (bg === 'image') {
+    if (bg === 'skip') {
       skipped += 1;
       continue;
     }

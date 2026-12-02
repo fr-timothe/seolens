@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import { blendOver, parseCssColor, toHex, WHITE } from './color';
-import { isLargeText } from './contrast';
+import { canvasBackground, isLargeText } from './contrast';
 import { readDocFacts } from './doc-facts';
 import { linksBackTo, readHreflang, sameOriginToCheck } from './hreflang';
 import { readJsonLd, rawJsonLd } from './json-ld';
@@ -219,5 +219,21 @@ describe('colours', () => {
     expect(isLargeText(18.66, 700)).toBe(true);
     expect(isLargeText(18.66, 400)).toBe(false);
     expect(isLargeText(16, 900)).toBe(false);
+  });
+});
+
+describe('canvasBackground', () => {
+  test('white on a light-only page', () => {
+    expect(canvasBackground('normal', null)).toEqual(WHITE);
+    expect(canvasBackground('light', null)).toEqual(WHITE);
+    expect(canvasBackground('only light', 'light')).toEqual(WHITE);
+    expect(canvasBackground('', null)).toEqual(WHITE);
+  });
+
+  test('unknown when the page may be dark', () => {
+    expect(canvasBackground('dark', null)).toBeNull();
+    expect(canvasBackground('light dark', null)).toBeNull();
+    expect(canvasBackground('only dark', null)).toBeNull();
+    expect(canvasBackground('normal', 'dark light')).toBeNull();
   });
 });
