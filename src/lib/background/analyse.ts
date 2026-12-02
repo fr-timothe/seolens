@@ -4,7 +4,7 @@
 //          merge them into a PageSnapshot and store it as `tab:<id>`.
 // Exports: browserName, analyseTab
 // Depends: wxt/browser, background/inject, background/errors,
-//          background/evict, storage, collect/perf, model/snapshot,
+//          background/evict, background/badge, storage, collect/perf, model/snapshot,
 //          messaging/messages
 // ==============================================================
 import { browser } from 'wxt/browser';
@@ -12,6 +12,7 @@ import { EMPTY_PERF } from '../collect/perf';
 import type { AnalyseResponse } from '../messaging/messages';
 import type { PageSnapshot, StoredReport } from '../model/snapshot';
 import { loadReport, saveReport } from '../storage';
+import { clearFailure } from './badge';
 import { failure, isRestrictedUrl, toFailure } from './errors';
 import { freeSpaceFor, isQuotaError } from './evict';
 import { runCollector, runPerf } from './inject';
@@ -24,18 +25,19 @@ export function browserName(): PageSnapshot['browser'] {
 /** Saves `report`; on a quota error, frees room from other tabs' reports and tries once more. */
 async function saveWithRoom(report: StoredReport): Promise<void> {
   try {
-    await saveWithRoom(report);
+    await saveReport(report);
   } catch (err) {
     if (!isQuotaError(err)) throw err;
     await freeSpaceFor(report);
-    await saveWithRoom(report);
+    await saveReport(report);
   }
 }
 
 /**
  * Analyses `tabId` and stores the report. Keeps `skipped` of a stored
  * report of the same URL; drops `selection`, which only the readability
- * menu sets, after its own analysis. Never rejects: failures are returned.
+ * menu sets, after its own analysis. A success clears the tab's failure
+ * badge. Never rejects: failures are returned.
  */
 export async function analyseTab(tabId: number): Promise<AnalyseResponse> {
   let url: string | undefined;
@@ -54,6 +56,7 @@ export async function analyseTab(tabId: number): Promise<AnalyseResponse> {
     const report: StoredReport = { tabId, snapshot };
     if (previous?.skipped && previous.snapshot.url === snapshot.url) report.skipped = previous.skipped;
     await saveWithRoom(report);
+    await clearFailure(tabId);
     return { ok: true, report };
   } catch (err) {
     return toFailure(err, url);

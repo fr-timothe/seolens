@@ -7,6 +7,7 @@
 // ==============================================================
 import { describe, expect, test } from 'bun:test';
 import { linkKind } from '../highlight/colors';
+import { FAIL_BADGE, failureBadge } from './badge';
 import { isRestrictedUrl, toFailure } from './errors';
 import { isQuotaError, pickEvictions, type StoredEntry } from './evict';
 import { linkPage } from './menus';
@@ -98,5 +99,26 @@ describe('pickEvictions', () => {
   test('quota errors', () => {
     expect(isQuotaError(new Error('Session storage quota bytes exceeded. Values were not stored.'))).toBe(true);
     expect(isQuotaError(new Error('No tab with id: 3'))).toBe(false);
+  });
+});
+
+describe('failureBadge', () => {
+  test('a closed tab shows nothing', () => {
+    expect(failureBadge({ ok: false, code: 'closed', message: 'No tab with id: 3.' })).toBeNull();
+  });
+
+  test('each other code says why in plain words', () => {
+    expect(failureBadge({ ok: false, code: 'restricted-page', message: 'x' })).toEqual({
+      text: FAIL_BADGE,
+      title: "SEOLens can't read this page: browsers don't let extensions read their own pages.",
+    });
+    expect(failureBadge({ ok: false, code: 'no-access', message: 'x' })).toEqual({
+      text: FAIL_BADGE,
+      title: 'SEOLens needs a click on its icon on this page first.',
+    });
+    expect(failureBadge({ ok: false, code: 'failed', message: 'boom' })).toEqual({
+      text: '!',
+      title: 'SEOLens could not analyse this page: boom',
+    });
   });
 });
