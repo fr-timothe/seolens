@@ -48,6 +48,13 @@ describe('selectors', () => {
   test('a duplicated id is not used', () => {
     expect(selectorOf(page.querySelectorAll('span')[1]!)).not.toContain('#dup');
   });
+
+  test('a generated id is not used', () => {
+    const generated = doc('<html><body><div id="uid_1ekcyrqq2a5"><p>a</p></div><div id=":r3:"></div></body></html>');
+    const build = createSelectorBuilder(generated);
+    expect(build(generated.querySelector('p')!)).toBe('p');
+    expect(build(generated.querySelectorAll('div')[1]!)).toBe('body > div:nth-of-type(2)');
+  });
 });
 
 describe('readDocFacts', () => {

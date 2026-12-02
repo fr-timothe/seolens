@@ -3,8 +3,8 @@
 // Goal:    Network helpers for the collector and the remote checks:
 //          fetch without credentials under a timeout, read a capped body,
 //          run tasks a few at a time.
-// Exports: TIMEOUT_MS, fetchOmit, readCapped, mapLimit, errorText,
-//          looksLikeHtml
+// Exports: TIMEOUT_MS, CROSS_ORIGIN_REDIRECT, fetchOmit, readCapped,
+//          mapLimit, errorText, looksLikeHtml, failedFetch
 // ==============================================================
 
 /** Timeout of one request, body included. */
@@ -19,6 +19,29 @@ export function fetchOmit(url: string, init: RequestInit = {}): Promise<Response
     cache: 'no-store',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+}
+
+/** `error` of a request that redirected to an origin it may not read (CORS). */
+export const CROSS_ORIGIN_REDIRECT = 'Redirected to another origin';
+
+/**
+ * Why a request to `url` failed with `err`: a cross-origin redirect (a fetch
+ * would fail on CORS) is told apart by asking again without following it.
+ * Never rejects.
+ */
+export async function failedFetch(url: string, err: unknown): Promise<{ redirected: boolean; error: string }> {
+  try {
+    const res = await fetch(url, {
+      method: 'HEAD',
+      credentials: 'omit',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.type === 'opaqueredirect') return { redirected: true, error: CROSS_ORIGIN_REDIRECT };
+  } catch {
+    // Same failure again: keep the first error.
+  }
+  return { redirected: false, error: errorText(err) };
 }
 
 /** The message of a thrown value. */

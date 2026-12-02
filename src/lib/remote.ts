@@ -8,7 +8,7 @@
 // Depends: model/snapshot, collect/net, collect/hreflang
 // ==============================================================
 import { linksBackTo } from './collect/hreflang';
-import { errorText, fetchOmit, looksLikeHtml, mapLimit, readCapped } from './collect/net';
+import { errorText, failedFetch, fetchOmit, looksLikeHtml, mapLimit, readCapped } from './collect/net';
 import type { HreflangCheck, HreflangFact, LinkStatus } from './model/snapshot';
 
 /** Requests run at the same time. */
@@ -62,11 +62,14 @@ async function statusOf(url: string): Promise<LinkStatus> {
     }
     return { url, status: res.status, redirected: res.redirected, finalUrl: res.url || url };
   } catch (err) {
-    return { url, status: 0, redirected: false, finalUrl: url, error: errorText(err) };
+    return { url, status: 0, finalUrl: url, ...(await failedFetch(url, err)) };
   }
 }
 
-/** Where each URL leads (status, redirect). Never throws: a failed request gives status 0. */
+/**
+ * Where each URL leads (status, redirect). Never throws: a failed request
+ * gives status 0; a redirect to an origin it may not read also sets `redirected`.
+ */
 export async function checkLinkStatus(urls: string[]): Promise<LinkStatus[]> {
   return mapLimit(urls, PARALLEL, statusOf);
 }

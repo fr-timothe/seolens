@@ -5,8 +5,9 @@
 //          page navigates.
 // Exports: HighlightApi, createHighlighter
 // Depends: highlight/layer, highlight/marks, highlight/banner,
-//          highlight/colors, model/types
+//          highlight/colors, collect/visible, model/types
 // ==============================================================
+import { isVisible } from '../collect/visible';
 import type { HighlightTarget } from '../model/types';
 import { renderBanner, renderLegend } from './banner';
 import { type LinkKind, linkKind } from './colors';
@@ -16,14 +17,16 @@ import { drawMarks, type Mark } from './marks';
 /** Shows `target`; with `toggle`, removes links already shown instead. Returns whether marks are shown. */
 export type HighlightApi = (target: HighlightTarget, toggle: boolean) => boolean;
 
+/** Marks for the visible links of `doc`, with the count of each kind. */
 function linkMarks(doc: Document): { marks: Mark[]; counts: Record<LinkKind, number> } {
   const counts: Record<LinkKind, number> = { plain: 0, nofollow: 0, sponsored: 0, ugc: 0 };
-  const marks = Array.from(doc.querySelectorAll('a[href]')).map((el) => {
-    const rel = (el.getAttribute('rel') ?? '').toLowerCase().split(/\s+/);
-    const kind = linkKind(rel);
-    counts[kind] += 1;
-    return { el, kind };
-  });
+  const marks = Array.from(doc.querySelectorAll('a[href]'))
+    .filter(isVisible)
+    .map((el) => {
+      const kind = linkKind((el.getAttribute('rel') ?? '').toLowerCase().split(/\s+/));
+      counts[kind] += 1;
+      return { el, kind };
+    });
   return { marks, counts };
 }
 

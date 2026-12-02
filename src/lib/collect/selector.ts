@@ -11,6 +11,15 @@ export type SelectorBuilder = (el: Element) => string;
 /** Shortest tail of the path tried before the anchored path. */
 const MAX_TAIL = 3;
 
+/**
+ * True for ids a framework generates and changes on each load: "uid_1ekcyrqq2a5",
+ * React's ":r3:", "ember1234". Such ids do not find the element again later.
+ */
+function looksGenerated(id: string): boolean {
+  if (id.includes(':') || /\d{4,}/.test(id)) return true;
+  return id.split(/[-_.]/).some((part) => part.length >= 6 && /\d/.test(part) && /[a-z]/i.test(part));
+}
+
 function idSelector(id: string): string {
   return /^[A-Za-z][\w-]*$/.test(id) ? `#${id}` : `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
 }
@@ -48,7 +57,7 @@ export function createSelectorBuilder(doc: Document): SelectorBuilder {
     idCount.set(el.id, (idCount.get(el.id) ?? 0) + 1);
   }
   const uniqueId = (el: Element): string | null =>
-    el.id && idCount.get(el.id) === 1 ? idSelector(el.id) : null;
+    el.id && idCount.get(el.id) === 1 && !looksGenerated(el.id) ? idSelector(el.id) : null;
 
   return (el: Element): string => {
     const own = uniqueId(el);

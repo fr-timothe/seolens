@@ -6,11 +6,14 @@
 // Depends: collect/net, model/snapshot
 // ==============================================================
 import type { FetchedText } from '../model/snapshot';
-import { errorText, fetchOmit, looksLikeHtml, readCapped } from './net';
+import { failedFetch, fetchOmit, looksLikeHtml, readCapped } from './net';
 
 export const MAX_TEXT_BYTES = 512 * 1024;
 
-/** Fetches `url` without credentials. Never rejects: a failed request gives status 0 and `error`. */
+/**
+ * Fetches `url` without credentials. Never rejects: a failed request gives
+ * status 0 and `error`; a redirect to another origin also sets `redirected`.
+ */
 export async function fetchTextFile(url: string): Promise<FetchedText> {
   const empty = { text: null, truncated: false, bytes: 0 };
   try {
@@ -25,6 +28,6 @@ export async function fetchTextFile(url: string): Promise<FetchedText> {
     if (looksLikeHtml(contentType, body.text)) return { ...base, ok: false, ...empty };
     return { ...base, ok: true, ...body };
   } catch (err) {
-    return { url, status: 0, ok: false, finalUrl: url, redirected: false, contentType: null, ...empty, error: errorText(err) };
+    return { url, status: 0, ok: false, finalUrl: url, contentType: null, ...empty, ...(await failedFetch(url, err)) };
   }
 }
