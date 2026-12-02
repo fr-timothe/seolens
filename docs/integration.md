@@ -23,8 +23,8 @@ be confirmed in the first build spike (see the last section).
 | Toolbar icon | Clicks the SEOLens icon | The quick view popup (default), or the full report tab (setting) | A full analysis of the current tab |
 | Keyboard shortcut | Presses `Alt+Shift+S` (proposed default) | Same as the icon | Same as the icon |
 | Context menu, on the page | Right-click, "Inspect this page with SEOLens" | The full report tab, on the Overview | A full analysis |
-| Context menu, on a link | Right-click a link, "Inspect this link" | The full report tab, Links page, scrolled to that link | A full analysis, then the link is selected |
-| Context menu, on selected text | "Check readability of the selection" | The full report tab, Page quality page | Readability of the selected text only, read from the menu event (no injection) |
+| Context menu, on a link | Right-click a link, "Inspect this link" | The full report tab, Links section, scrolled to that link | A full analysis, then the link is selected |
+| Context menu, on selected text | "Check readability of the selection" | The full report tab, Readability section | Readability of the selected text only, read from the menu event (no injection) |
 | Two more shortcuts (no default key) | Set by the user | The full report tab; or nothing new | "Open full report"; "Toggle link highlighting" on the page |
 | Buttons in the quick view | "Open full report", "Highlight links", "Export" | The report tab; the page with its links marked; a file | Uses the grant from the icon click |
 | Buttons in the report tab | "Analyse again", "Show on page", "Highlight on page", "Go to the page" | Stays in the report, or switches to the page tab | Works while the tab's temporary grant is valid (see section 3) |
@@ -62,12 +62,14 @@ Implementation notes:
 SEOquake users know: a summary under the icon, then "Open full report" for a
 dashboard in its own tab.
 
-- **The quick view answers "is this page OK?"** in 360 px: the counts to fix, to
-  check and passed, the problems to fix first, and three buttons. It reads the
+- **The quick view answers "is this page OK?"** in 360 px: the counts failed, to
+  improve and passed, the problems to fix first, and three buttons. It reads the
   same result as the report, so the numbers always match.
-- **The report has room for real work.** A sidebar of checks grouped as Search
-  signals, Page quality and Tools; tables of links, headings and JSON-LD at full
-  width; raw HTML next to the rendered DOM. A side panel squeezes all of that.
+- **The report has room for real work.** A sidebar of categories and their
+  sections. Each section is a series of tests, like SEOquake's audit: failed, to
+  improve (with a tip), not checked, passed. An Audit page gathers every problem
+  with how to fix it. Tables of links, headings and JSON-LD sit at full width,
+  and raw HTML sits next to the rendered DOM. A side panel squeezes all of that.
 - **The page stays untouched.** The report is an extension page, not UI injected
   into the site, so it cannot add the layout shifts, nodes or text that the
   checks then read.
@@ -224,17 +226,17 @@ sequenceDiagram
     Q->>BG: openReport(tab 42)
     BG->>R: tabs.create(report.html?tab=42), next to the page
     R->>S: Read tab:42
-    R->>R: Run every check on the snapshot
-    R-->>U: Overview, scores per category
+    R->>R: Run every test on the snapshot
+    R-->>U: Overview, tests by section
     U->>R: Opens Core Web Vitals
     R->>T: Keep observing (port), INP after interactions
     T-->>R: Live LCP, CLS, INP updates
 ```
 
 - **Collect in the page, analyse where it is shown.** The injected code only
-  reads and returns plain data. The checks are pure functions over that
-  snapshot, one module per check, run by the quick view and by the report. They
-  can be tested without a browser.
+  reads and returns plain data. The tests are pure functions over that
+  snapshot, one module per test, grouped by section. The quick view and the
+  report run the same tests, and they can be tested without a browser.
 - **The background keeps no state.** A Chrome service worker or a Firefox event
   page can stop at any time. It routes calls, injects the collector, writes
   snapshots and opens report tabs.
@@ -323,7 +325,7 @@ interface ProviderPlugin {
   click ("Fetch Semrush metrics"), because it spends the user's quota.
 - **Keys stay local.** `storage.local`, never `storage.sync`, never exported.
 - **Kept apart.** Provider numbers carry their source, are never mixed into
-  SEOLens's local scores, and appear in exports under their own heading.
+  SEOLens's own tests, and appear in exports under their own heading.
 - **Bundled, not downloaded.** Manifest V3 forbids remote code, so plugins ship
   inside the extension, one folder each (`src/providers/<id>/`), off by default.
 

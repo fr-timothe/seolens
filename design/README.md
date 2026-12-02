@@ -4,12 +4,26 @@ Mockups of SEOLens, made in FigCraft with auto layout. Like SEOquake, the main
 interface is a full report in its own browser tab; the toolbar icon opens a
 quick view first.
 
-- **Quick view** (popup, 360 px): the page, the counts to fix, to check and
+- **Quick view** (popup, 360 px): the page, the counts failed, to improve and
   passed, the problems to fix first, then "Open full report", "Highlight links"
   and "Export".
 - **Full report** (a tab, designed at 1440 px): a top bar with the analysed page,
-  a sidebar of checks grouped as Search signals, Page quality and Tools, and one
-  page per check. The Overview starts with what to fix first.
+  then a sidebar with the Overview, the Audit, the categories and their
+  sections, and the tools (SERP preview, Export, Settings).
+  - **Sections** are series of tests, like SEOquake's audit. Each test is
+    failed, to improve, not checked (it needs access to another site), for
+    information, or passed. A problem opens on why it matters, what was found
+    and how to fix it, or a tip. A passed test takes one line. The evidence
+    sits beside or below the tests: headers, the outline, JSON-LD blocks, the
+    links table, the head before and after JavaScript.
+  - **Audit** gathers every problem from every section, failed first, each
+    with its section and how to fix it. Passed tests are hidden behind a
+    filter.
+  - **Overview**: the counts, what to fix first, and a table of every section
+    with its tests by result.
+  - The categories are Crawling and indexing, Content, Performance and Page
+    quality. Page quality tests (readability, text contrast) are marked
+    everywhere: they show how easy the page is to read, not how it ranks.
 - **On the page**: link highlighting, drawn on the site with a banner that says
   how to stop it and leads back to the report.
 
@@ -18,13 +32,14 @@ narrower (see "Light / Overview at 1024 px").
 
 What SEOLens takes from SEOquake is the structure: a summary under the icon, a
 full report tab, stat tiles, audit rows with the fix under each problem, a links
-table with CSV export. What it changes: a sidebar instead of tabs, an Overview
-that ranks problems, its own palette and type, status shapes as well as colours,
-and everything computed in the browser with third-party metrics off.
+table with CSV export. What it changes: a sidebar of sections instead of tabs,
+an Overview and an Audit that rank problems, its own palette and type, status
+shapes as well as colours, and everything computed in the browser with
+third-party metrics off.
 
 - `seolens.figcraft`: the design file. One board with the brand sheet, the quick
   view in light and dark, the overview at 1024 px, three browser scenes, and the
-  12 report pages in light and dark.
+  16 report pages in light and dark.
 - `exports/`: PNG exports, named after their FigCraft node in lower case:
   `<theme>-<page>.png` (1x, 1440 px wide), `<theme>-quick-view.png` (2x),
   `light-overview-at-1024-px.png`, the three scenes (`quick-view-on-the-page.png`,
@@ -33,8 +48,9 @@ and everything computed in the browser with third-party metrics off.
 - `src/`: the Python scripts that generate the FigCraft run script. Edit these,
   not the `.figcraft` file, then rebuild.
   - `fc.py`: steps, theme variables, icons. `ui.py`: shared components.
-  - `sample.py`: the sample page and its findings, shared by every screen so
-    the numbers match.
+  - `sample.py`: the sample page, its categories, sections and tests. Every
+    screen counts from it, so the sidebar, the Audit, the Overview, the export
+    and the quick view agree.
   - `dashboard.py`: the report shell, its pages and the quick view.
   - `build.py`: the brand sheet, the browser scenes and the board.
 
@@ -44,7 +60,7 @@ tab) is in [`docs/integration.md`](../docs/integration.md).
 ## Identity
 
 "A highlighter on a proof": navy ink on cool paper, with highlighter yellow
-`#FFE14D` as the one bold element (logo, score bars, primary buttons, toggles,
+`#FFE14D` as the one bold element (logo, width meters, primary buttons, toggles,
 the active sidebar item, highlighted lines). Links are marked on the page in
 highlighter colours, one per `rel` value: pink for nofollow, orange for
 sponsored, green for ugc, a blue outline for plain links.

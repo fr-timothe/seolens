@@ -14,8 +14,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORTS = ROOT / "exports"
-PAGES = ["Overview", "Meta and headings", "Raw HTML vs rendered", "Core Web Vitals", "AI crawlers and llms.txt",
-         "JSON-LD", "hreflang", "SERP preview", "Links", "Page quality", "Settings", "Export"]
+PAGES = ["Overview", "Audit", "Indexability", "Raw HTML vs rendered", "hreflang", "AI crawlers and llms.txt",
+         "Title and description", "Headings", "Structured data", "Links", "Core Web Vitals", "Readability",
+         "Text contrast", "SERP preview", "Settings", "Export"]
 SCENES = ["Quick view on the page", "Full report in its own tab", "Link highlighting"]
 WIDTH, GAP, MARGIN, POPUP_H = 1920, 24, 48, 640
 BG, INK, INK3 = (216, 220, 230), (26, 37, 80), (68, 80, 122)

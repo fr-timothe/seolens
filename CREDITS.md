@@ -20,7 +20,7 @@ Authors and licenses were read from the name tables of the font files
 
 | Asset | Authors | Source | License |
 |---|---|---|---|
-| Lucide icons, 40 SVGs in `design/src/icons/` | Lucide Icons and Contributors | https://lucide.dev, https://github.com/lucide-icons/lucide | ISC License |
+| Lucide icons, 41 SVGs in `design/src/icons/` | Lucide Icons and Contributors | https://lucide.dev, https://github.com/lucide-icons/lucide | ISC License |
 | Icons Lucide derived from Feather (among those used: check, chevron-down, chevron-left, chevron-right, clock, download, external-link, info, link, lock, monitor, plus, search, smartphone, trash, x) | Cole Bemis | https://github.com/feathericons/feather | MIT License |
 
 The full license text, with the list of Feather-derived icons, is in

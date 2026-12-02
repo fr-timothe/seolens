@@ -23,7 +23,7 @@ from sample import URL  # noqa: E402
 from ui import hstack, link_mark, site_text, vstack  # noqa: E402
 
 GAP = 64
-PER_ROW = 3
+PER_ROW = 4
 BOARD_BG = "#D8DCE6"
 WIN_W, WIN_H = 1280, 820
 CHROME_H = 84  # tab strip and toolbar, measured

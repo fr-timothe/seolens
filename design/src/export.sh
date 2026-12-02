@@ -18,8 +18,9 @@ export_node() { # node name, scale
 }
 
 for mode in Light Dark; do
-  for page in "Overview" "Meta and headings" "Raw HTML vs rendered" "Core Web Vitals" "AI crawlers and llms.txt" \
-    "JSON-LD" "hreflang" "SERP preview" "Links" "Page quality" "Settings" "Export"; do
+  for page in "Overview" "Audit" "Indexability" "Raw HTML vs rendered" "hreflang" "AI crawlers and llms.txt" \
+    "Title and description" "Headings" "Structured data" "Links" "Core Web Vitals" "Readability" "Text contrast" \
+    "SERP preview" "Settings" "Export"; do
     export_node "$mode / $page" 1
   done
   export_node "$mode / Quick view" 2

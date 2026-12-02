@@ -1,14 +1,18 @@
 """The SEOLens report: a dashboard in its own browser tab, and the quick view popup.
 
-The toolbar icon opens the quick view, a popup with the score summary. "Open full
-report" opens the dashboard in a new tab, with one page per check family in a
-sidebar. Sample data comes from sample.py, so the figures match everywhere.
+The toolbar icon opens the quick view, a popup with the counts and what to fix
+first. "Open full report" opens the dashboard in a new tab. Its sidebar lists
+the categories and their sections. Each section page is a series of tests:
+failed, to improve (with a tip), not checked, for information, passed. The
+Audit page gathers every problem from every section. Sample data comes from
+sample.py, so the figures match everywhere.
 """
 
 from __future__ import annotations
 
 from fc import MONO, SITE, UI, add, frame, icon, logo, ref, spacer, text
-from sample import BOTS, CATEGORIES, DESCRIPTION, FIX_FIRST, HOST, ROBOTS, TITLE, URL, ratio
+from sample import (BOTS, CATEGORIES, DESCRIPTION, HOST, PAGE_QUALITY, PAGE_TITLE, ROBOTS, SECTIONS, TESTS, TITLE,
+                    URL, all_tests, counts, fix_first, problems, r1, section_status)
 from ui import (STATUS_ICON, banner, button, card, checkbox, chip, code, field, hstack, icon_button, keys,
                 line_row, meter, note, radio, rel_chip, row_frame, scale_bar, segmented, status_icon, toggle, vstack)
 
@@ -18,10 +22,20 @@ DASH_MIN_H = 900
 TOPBAR_H = 63  # measured: two lines of page title and URL, 12 px padding above and below
 POPUP_W = 360
 
-PAGE_TITLE = "Cold brew at home: the 12-hour method"
 ANALYSED = "Analysed at 14:32 in 0.4 s"
 NAV_LABEL = {"AI crawlers and llms.txt": "AI crawlers"}  # the page title keeps the full name
-QUALITY = [("pass", "Readability", "64", "Plain English"), ("warn", "Text contrast", "3", "3 colour pairs fail")]
+
+GROUPS = [("fail", "Failed"), ("warn", "To improve"), ("lock", "Not checked"), ("info", "For information"),
+          ("pass", "Passed")]
+SUMMARY = {"fail": "failed", "warn": "to improve", "lock": "not checked", "info": "for information",
+           "pass": "passed"}
+ADVICE = {"fail": "How to fix", "warn": "Tip", "lock": "Why"}
+ACTION_ICON = {"Show on page": "eye", "Copy JSON-LD": "copy", "Open SERP preview": "search",
+               "Check status codes": "rotate-cw"}
+
+
+def plural(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
 
 
 def shadow(alias, y=12, blur=32, alpha="33"):
@@ -49,7 +63,11 @@ def topbar(p):
     favicon(pg)
     col = vstack(pg, "text", gap=1)
     text(col, PAGE_TITLE, 15, 700, "ink", max_lines=1)
-    text(col, f"{URL}  ·  {ANALYSED}", 12, 400, "ink3", max_lines=1)
+    meta = hstack(col, "meta", gap=12)
+    text(meta, URL, 12, 400, "ink3", fill=False)
+    when = hstack(meta, "analysed", gap=4, sw="hug")
+    icon(when, "clock", 12, "ink3")
+    text(when, ANALYSED, 12, 400, "ink3", fill=False)
     acts = hstack(t, "actions", gap=8, sw="hug")
     button(acts, "Go to the page", "ghost", ic="external-link", small=True)
     button(acts, "Analyse again", "secondary", ic="rotate-cw", small=True)
@@ -57,16 +75,16 @@ def topbar(p):
     return t
 
 
-def nav_item(parent, label, status=None, ic=None, value=None, active=False):
-    r = hstack(parent, f"nav/{label}", gap=10, pad=[8, 10, 8, 10], radius=8,
+def nav_item(parent, label, status=None, ic=None, count=None, tone="neutral", active=False):
+    r = hstack(parent, f"nav/{label}", gap=10, pad=[7, 10, 7, 10], radius=8,
                fill="markerSoft" if active else None)
     if status:
         status_icon(r, status, 16)
     else:
         icon(r, ic, 16, "ink" if active else "ink2")
     text(r, label, 14, 700 if active else 500, "ink", max_lines=1)
-    if value:
-        text(r, value, 13, 700 if active else 500, "ink" if active else "ink2", fill=False, tnum=True)
+    if count:
+        chip(r, str(count), tone, size=12, weight=700)
     return r
 
 
@@ -81,14 +99,16 @@ def sidebar(body, active):
     s = vstack(body, "sidebar", gap=0, pad=[16, 12, 24, 12], w=SIDEBAR_W, sw="fixed")
     top = vstack(s, "navigation", gap=2)
     nav_item(top, "Overview", ic="gauge", active=active == "Overview")
-    g = nav_group(top, "Search signals")
-    for status, label, score, _ in CATEGORIES:
-        nav_item(g, NAV_LABEL.get(label, label), status, value=str(score) if score is not None else "Info",
-                 active=active == label)
-    g = nav_group(top, "Page quality")
-    for status, label, value, _ in QUALITY:
-        nav_item(g, label, status, value=value if label == "Readability" else "3 fail", active=active == "Page quality")
+    nav_item(top, "Audit", ic="list-checks", count=len(problems()), active=active == "Audit")
+    for category, sections in CATEGORIES:
+        g = nav_group(top, category)
+        for section in sections:
+            status = section_status(section)
+            n = counts(TESTS[section])
+            nav_item(g, NAV_LABEL.get(section, section), status, count=n["fail"] + n["warn"],
+                     tone=status if status in ("fail", "warn") else "neutral", active=active == section)
     g = nav_group(top, "Tools")
+    nav_item(g, "SERP preview", ic="search", active=active == "SERP preview")
     nav_item(g, "Export", ic="download", active=active == "Export")
     nav_item(g, "Settings", ic="settings", active=active == "Settings")
 
@@ -132,13 +152,11 @@ def page_head(m, title, badge=None, lede=None, action=None):
     return h
 
 
-def score(status, value):
-    return lambda h: chip(h, f"{value} / 100", status, ic=STATUS_ICON[status], size=13, weight=700)
-
-
-def dsection(parent, title, note_text=None, action=None, gap=12):
+def dsection(parent, title, note_text=None, action=None, gap=12, status=None):
     s = vstack(parent, f"section/{title}", gap=gap)
     head = hstack(s, "section head", gap=10)
+    if status:
+        status_icon(head, status, 18)
     text(head, title, 17, 700, "ink", fill=False)
     if note_text:
         text(head, note_text, 13, 400, "ink3", fill=False)
@@ -206,76 +224,6 @@ def table(parent, cols, rows, name="table", fills=None, foot=None):
     return c
 
 
-def check_item(c, status, title, tag=None, value=None, mono=False, body=None, fix=None, first=False, tail=None):
-    """An audit row. Open when it has a body: explanation, the value found, and how to fix it."""
-    r = row_frame(c, f"check/{title}", first, layout="vertical", gap=10, pad=[14, 16, 14, 16])
-    top = hstack(r, "top", gap=10)
-    status_icon(top, status, 18)
-    text(top, title, 15, 700, "ink", fill=False)
-    if tag:
-        chip(top, tag, status if status in ("warn", "fail") else "neutral", size=12)
-    spacer(top)
-    if tail:
-        text(top, tail, 13, 400, "ink3", fill=False)
-    icon(top, "chevron-down" if body else "chevron-right", 16, "ink3")
-    inner = vstack(r, "details", gap=10, pad=[0, 0, 0, 28])
-    if body:
-        text(inner, body, 14, 400, "ink2")
-        box = vstack(inner, "value found", pad=[10, 12, 10, 12], fill="sunken", radius=8)
-        text(box, value, 13 if mono else 14, 400, "ink", family=MONO if mono else UI)
-        if fix:
-            f = hstack(inner, "how to fix", gap=10, pad=[2, 0, 2, 12], stroke="marker", sides=(0, 0, 0, 3),
-                       cross="min")
-            col = vstack(f, "text", gap=2)
-            text(col, "How to fix", 13, 700, "ink")
-            text(col, fix, 13, 400, "ink2")
-    elif value:
-        text(inner, value, 13 if mono else 14, 400, "ink2", family=MONO if mono else UI, max_lines=1)
-    return r
-
-
-def finding_rows(c, items=FIX_FIRST):
-    for k, (status, label, family) in enumerate(items):
-        r = row_frame(c, "finding", k == 0, pad=[13, 16, 13, 16])
-        status_icon(r, status, 18)
-        text(r, label, 15, 500, "ink")
-        text(r, family, 13, 500, "ink3", fill=False)
-        icon(r, "chevron-right", 16, "ink3")
-
-
-def category_card(parent, status, label, value, note_text):
-    c = card(parent, f"signal/{label}", pad=16, gap=10)
-    top = hstack(c, "name", gap=8)
-    status_icon(top, status, 16)
-    text(top, label, 14, 700, "ink", max_lines=1)
-    icon(top, "chevron-right", 16, "ink3")
-    v = hstack(c, "value", gap=4, cross="baseline")
-    if value is None:
-        text(v, "Info", 26, 700, "ink", fill=False)
-        text(v, "no score", 13, 400, "ink3", fill=False)
-    else:
-        text(v, str(value), 26, 700, "ink", fill=False, tnum=True)
-        text(v, "/ 100", 13, 400, "ink3", fill=False)
-    if value is not None:
-        meter(c, value)
-    else:
-        frame(c, "no meter", layout=None, h=6, sw="fill", sv="fixed", radius=3, stroke="line",
-              extra={"dashes": [3, 3]})
-    text(c, note_text, 12, 400, "ink3")
-    return c
-
-
-def grid_rows(parent, items, per_row, draw, gap=16, name="grid"):
-    g = vstack(parent, name, gap=gap)
-    for k in range(0, len(items), per_row):
-        row = hstack(g, "grid row", gap=gap, cross="min")
-        for item in items[k:k + per_row]:
-            draw(row, *item)
-        for _ in range(per_row - len(items[k:k + per_row])):
-            frame(row, "empty", layout=None, h=1, sw="fill", sv="fixed")
-    return g
-
-
 def search_box(parent, placeholder, w=280):
     b = hstack(parent, "search", gap=8, pad=[8, 12, 8, 12], fill="surface", radius=8, stroke="line", w=w,
                sw="fixed")
@@ -303,22 +251,163 @@ def metric_card(parent, abbr, full, value, unit, tone, rating, zones, pos, label
     return c
 
 
-# --- Pages -------------------------------------------------------------------------------------
+# --- Tests: rows, groups, summary --------------------------------------------------------------
+
+def section_tag(parent, section):
+    """Where a test comes from, on pages that mix sections."""
+    text(parent, section, 13, 500, "ink3", fill=False)
+    if section in PAGE_QUALITY:
+        chip(parent, "Page quality", "neutral", size=11)
+
+
+def advice(parent, label, body):
+    f = hstack(parent, "advice", gap=10, pad=[2, 0, 2, 12], stroke="marker", sides=(0, 0, 0, 3), cross="min")
+    col = vstack(f, "text", gap=2)
+    text(col, label, 13, 700, "ink")
+    text(col, body, 13, 400, "ink2")
+    return f
+
+
+def actions(parent, t):
+    row = hstack(parent, "actions", gap=8)
+    for k, label in enumerate(t.actions):
+        kind = "ghost" if label == "Skip" else ("primary" if t.status == "lock" and k == 0 else "secondary")
+        button(row, label, kind, ic=ACTION_ICON.get(label), small=True)
+    return row
+
+
+def test_row(c, t, first, section=None, open_=None):
+    """One test. Problems open by default: why it matters, what was found, how to fix it.
+    Passed and information tests fit on one line."""
+    open_ = t.status in ("fail", "warn", "lock") if open_ is None else open_
+    r = row_frame(c, f"test/{t.title}", first, layout="vertical", gap=10,
+                  pad=[14, 16, 14, 16] if open_ else [11, 16, 11, 16])
+    top = hstack(r, "top", gap=10)
+    status_icon(top, t.status, 18)
+    if open_:
+        text(top, t.title, 15, 700, "ink", fill=False)
+        if t.measure:
+            chip(top, t.measure, t.status if t.status in ("fail", "warn") else "neutral")
+        spacer(top)
+        if section:
+            section_tag(top, section)
+        icon(top, "chevron-down", 16, "ink3")
+        inner = vstack(r, "details", gap=10, pad=[0, 0, 0, 28])
+        if t.says:
+            text(inner, t.says, 14, 400, "ink2")
+        if t.found:
+            box = vstack(inner, "found", pad=[10, 12, 10, 12], fill="sunken", radius=8)
+            text(box, t.found, 13 if t.mono else 14, 400, "ink", family=MONO if t.mono else UI)
+        if t.fix:
+            advice(inner, ADVICE[t.status], t.fix)
+        if t.actions:
+            actions(inner, t)
+        return r
+    text(top, t.title, 14, 500, "ink", fill=False)
+    if t.found:
+        text(top, t.found, 13 if t.mono else 14, 400, "ink2", family=MONO if t.mono else UI, max_lines=1,
+             align="right")
+    else:
+        spacer(top)
+    if t.measure:
+        text(top, t.measure, 13, 700, "ink", fill=False, tnum=True)
+    if section:
+        section_tag(top, section)
+    icon(top, "chevron-right", 16, "ink3")
+    return r
+
+
+def audit_row(c, section, t, first):
+    """A problem on the Audit page, closed: the test, its section, and one line of advice."""
+    r = row_frame(c, f"problem/{t.title}", first, layout="vertical", gap=6, pad=[12, 16, 12, 16])
+    top = hstack(r, "top", gap=10)
+    status_icon(top, t.status, 18)
+    text(top, t.title, 15, 700, "ink", fill=False)
+    if t.measure:
+        chip(top, t.measure, t.status if t.status in ("fail", "warn") else "neutral")
+    spacer(top)
+    section_tag(top, section)
+    icon(top, "chevron-right", 16, "ink3")
+    line = hstack(r, "advice", gap=8, pad=[0, 0, 0, 28])
+    text(line, ADVICE[t.status], 13, 700, "ink", fill=False)
+    text(line, t.fix or t.says, 13, 400, "ink2", max_lines=1)
+    if t.status == "lock":
+        button(line, t.actions[0], "primary", ic=ACTION_ICON.get(t.actions[0]), small=True)
+    return r
+
+
+def summary(tests, extra=None):
+    """Chips for the page head: how many tests failed, can be improved, passed."""
+    n = counts(tests)
+
+    def draw(h):
+        for status, _ in GROUPS:
+            if n[status]:
+                chip(h, f"{n[status]} {SUMMARY[status]}", status, ic=STATUS_ICON[status], size=13, weight=700)
+        if extra:
+            extra(h)
+    return draw
+
+
+def test_groups(parent, tests):
+    for status, label in GROUPS:
+        group = [t for t in tests if t.status == status]
+        if not group:
+            continue
+        s = dsection(parent, label, plural(len(group), "test"), gap=10, status=status)
+        c = card(s)
+        for k, t in enumerate(group):
+            test_row(c, t, k == 0)
+
+
+def section_page(parent, name, section, w, lede, side=None, side_w=420, below=None, hero=None, action=None):
+    """A section: its tests grouped by result, with the evidence beside or below them."""
+    m = shell(parent, name, section, w)
+    tests = TESTS[section]
+    extra = (lambda h: chip(h, "Page quality, not ranking", "neutral", ic="info", size=13)) \
+        if section in PAGE_QUALITY else None
+    page_head(m, section, summary(tests, extra), lede, action)
+    if hero:
+        hero(m)
+    if side:
+        left, right = columns(m, side_w)
+        test_groups(left, tests)
+        side(right)
+    else:
+        test_groups(m, tests)
+    if below:
+        below(m)
+    return m
+
+
+# --- Overview and Audit ------------------------------------------------------------------------
+
+def problem_link(c, section, t, first):
+    r = row_frame(c, f"problem/{t.title}", first, pad=[13, 16, 13, 16])
+    status_icon(r, t.status, 18)
+    text(r, t.title, 15, 500, "ink", max_lines=1)
+    section_tag(r, section)
+    icon(r, "chevron-right", 16, "ink3")
+    return r
+
 
 def overview(parent, name, w=DASH_W):
     narrow = w < 1200
     m = shell(parent, name, "Overview", w)
-    page_head(m, "Overview", lede="8 findings across 8 search signals. Two can stop the page from showing well "
-                                  "in search results: start with those.")
-    tiles(m, [("To fix", "2", "fail", "Can keep the page out of results"),
-              ("To check", "6", "warn", "Worth a look, not urgent"),
-              ("Passed", "31", "pass", "Nothing to report"),
-              ("Not checked", "1", "lock", "Needs access to another site")])
+    n = counts()
+    page_head(m, "Overview", lede=f"{len(all_tests())} tests in {len(SECTIONS)} sections. {n['fail']} failed and "
+                                  f"{n['warn']} can be improved. Fix first starts with what search engines see, "
+                                  f"then what readers see.")
+    tiles(m, [("Failed", str(n["fail"]), "fail", "Breaks a rule crawlers or readers rely on"),
+              ("To improve", str(n["warn"]), "warn", "Works, but could be better"),
+              ("Not checked", str(n["lock"]), "lock", "Needs access to another site"),
+              ("Passed", str(n["pass"]), "pass", f"And {n['info']} for information")])
     left, right = (m, m) if narrow else columns(m, 400)  # narrow: "This page" goes under "Fix first"
-    s = dsection(left, "Fix first", action=lambda h: button(h, "See all 8 findings", "ghost", small=True))
-    finding_rows(card(s), FIX_FIRST + [("warn", "Layout shift of 0.18 while the page loads", "Core Web Vitals"),
-                                       ("warn", "Article has no dateModified", "JSON-LD"),
-                                       ("warn", "An H4 follows an H2", "Meta and headings")])
+    s = dsection(left, "Fix first", action=lambda h: button(h, f"See all {len(problems())} problems", "ghost",
+                                                            ic="list-checks", small=True))
+    c = card(s)
+    for k, (section, t) in enumerate(fix_first(6)):
+        problem_link(c, section, t, k == 0)
     s = dsection(right, "This page")
     c = card(s)
     facts = [("HTTP status", "200"), ("Indexable", "Yes"), ("Canonical", "Points to itself"), ("Language", "en"),
@@ -326,231 +415,129 @@ def overview(parent, name, w=DASH_W):
     for k, (label, value) in enumerate(facts):
         line_row(c, label, value, first=k == 0)
 
-    s = dsection(m, "Search signals", "Score out of 100")
-    grid_rows(s, CATEGORIES, 2 if narrow else 4, category_card)
-    s = dsection(m, "Page quality", "Google doesn't use these to rank pages. They show how easy the page is to read.")
-    row = hstack(s, "quality", gap=16, cross="min")
-    for status, label, value, sub in QUALITY:
-        c = card(row, f"quality/{label}", pad=16, gap=6)
-        top = hstack(c, "name", gap=8)
-        status_icon(top, status, 16)
-        text(top, label, 14, 700, "ink")
-        icon(top, "chevron-right", 16, "ink3")
-        v = hstack(c, "value", gap=6, cross="baseline")
-        text(v, value, 26, 700, "ink", fill=False, tnum=True)
-        text(v, "Flesch reading ease" if label == "Readability" else "colour pairs fail AA", 13, 400, "ink3",
-             fill=False)
-        text(c, "Plain English, easy for most adults" if label == "Readability" else "21 elements are hard to read",
-             12, 400, "ink3")
+    s = dsection(m, "Sections", "Tests by result")
+    count_w = 88 if narrow else 112
+    cols = [("Section", "fill", None)] + [(label, count_w, "right") for st, label in GROUPS if st != "info"]
+
+    def count_cell(status, value):
+        def draw(box):
+            if not value:
+                text(box, "0", 14, 400, "ink3", align="right")
+            elif status == "pass":
+                text(box, str(value), 14, 500, "ink2", align="right", tnum=True)
+            else:
+                chip(box, str(value), status, ic=STATUS_ICON[status], size=12, weight=700)
+        return draw
+
+    def section_cell(section):
+        def draw(box):
+            status_icon(box, section_status(section), 16)
+            text(box, section, 14, 500, "ink", max_lines=1)
+        return draw
+
+    rows, fills = [], {}
+    for category, sections in CATEGORIES:
+        fills[len(rows)] = "canvas"
+        rows.append([lambda box, c_=category: text(box, c_, 12, 700, "ink3")] + [""] * (len(cols) - 1))
+        for section in sections:
+            sn = counts(TESTS[section])
+            rows.append([section_cell(section)] + [count_cell(st, sn[st]) for st, _ in GROUPS if st != "info"])
+    table(s, cols, rows, name="sections", fills=fills)
+    note(s, "Page quality tests show how easy the page is to read. Google doesn't use them to rank pages.")
     return m
 
 
-def meta_headings(parent, name, w=DASH_W):
-    m = shell(parent, name, "Meta and headings", w)
-    page_head(m, "Meta and headings", score("warn", 72),
-              "Title and indexing rules look sound. The description runs long and one heading level is skipped.")
-    tiles(m, [("Passed", "6", "pass"), ("To check", "2", "warn"), ("To fix", "0", "fail")])
-    left, right = columns(m, 420)
-    s = dsection(left, "Meta tags")
-    c = card(s)
-    check_item(c, "pass", "Title", f"{len(TITLE)} chars, 412 px", TITLE, first=True)
-    check_item(c, "warn", "Meta description", f"{len(DESCRIPTION)} chars, 1,012 px", DESCRIPTION,
-               body="Longer than the space desktop results give it, so the end will be cut after about 920 px.",
-               fix="Aim for 150 characters or fewer. Try a shorter version on the SERP preview page.")
-    check_item(c, "pass", "Canonical", "Points to this page", f"https://{URL}", mono=True)
-    check_item(c, "pass", "Robots meta", None, "index, follow", mono=True)
-    check_item(c, "pass", "X-Robots-Tag", "Response header", "Not set")
-    check_item(c, "pass", "Language", None, '<html lang="en">', mono=True)
+def filter_toggle(parent, status, label, n, on):
+    b = hstack(parent, f"filter/{label}", gap=8, pad=[6, 12, 6, 10], radius=8, sw="hug",
+               fill="surface" if on else None, stroke="line")
+    checkbox(b, on)
+    status_icon(b, status, 14)
+    text(b, label, 13, 500, "ink" if on else "ink2", fill=False)
+    text(b, str(n), 13, 700, "ink" if on else "ink2", fill=False, tnum=True)
+    return b
 
-    s = dsection(right, "Headings", action=lambda h: button(h, "Show on page", "secondary", ic="eye", small=True))
-    c = card(s)
-    outline = [(1, PAGE_TITLE), (2, "What you need"), (3, "Coffee"), (3, "Water"), (2, "The 12-hour method"),
-               (4, "Straining"), (2, "How long it keeps"), (2, "Questions")]
-    for k, (level, label) in enumerate(outline):
-        skipped = level == 4
-        r = row_frame(c, f"h{level}", k == 0, gap=8, pad=[9, 14, 9, 14 + (level - 1) * 16],
-                      fill="warnBg" if skipped else None)
-        chip(r, f"H{level}", "warn" if skipped else "neutral", size=11, weight=700)
-        text(r, label, 14, 400, "ink", max_lines=1)
-        if skipped:
-            text(r, "Skips H3", 12, 700, "warn", fill=False)
-    note(s, "1 H1, 4 H2, 2 H3, 1 H4. Screen readers use this outline to move around the page.")
+
+def audit(parent, name, w=DASH_W):
+    m = shell(parent, name, "Audit", w)
+    tests = [t for _, t in all_tests()]
+    n = counts(tests)
+    page_head(m, "Audit", lede="Every problem SEOLens found on this page, failed first, with how to fix it. "
+                               "Tests marked Page quality don't affect ranking: they show how easy the page is "
+                               "to read.",
+              action=lambda h: button(h, "Export the audit", "secondary", ic="download", small=True))
+    bar = hstack(m, "filters", gap=8)
+    for status, label in GROUPS:
+        filter_toggle(bar, status, "Information" if status == "info" else label, n[status],
+                      status in ("fail", "warn", "lock"))
+    spacer(bar)
+    search_box(bar, "Filter tests", 240)
+    for status, label in GROUPS[:3]:
+        items = [(s, t) for s, t in all_tests() if t.status == status]
+        sec = dsection(m, label, plural(len(items), "test"), gap=10, status=status)
+        c = card(sec)
+        for k, (section, t) in enumerate(items):
+            if status == "fail" and k == 0:
+                test_row(c, t, True, section=section)  # the first one open, as when you click a row
+            else:
+                audit_row(c, section, t, k == 0)
+    c = card(m, "hidden tests", pad=[14, 16, 14, 16])
+    r = hstack(c, "row", gap=10)
+    status_icon(r, "pass", 18)
+    text(r, f"{n['pass']} passed tests and {n['info']} for information are hidden.", 14, 400, "ink2")
+    button(r, "Show them", "secondary", small=True)
     return m
+
+
+# --- Section pages: Crawling and indexing --------------------------------------------------------
+
+def indexability(parent, name, w=DASH_W):
+    def side(col):
+        s = dsection(col, "Response headers")
+        code(s, ["HTTP/2 200", "content-type: text/html; charset=utf-8", "cache-control: public, max-age=600",
+                 "content-language: en", "last-modified: Fri, 20 Nov 2026 09:12 GMT"])
+        note(s, "No X-Robots-Tag header.")
+        s = dsection(col, "In the head")
+        code(s, ['<html lang="en">', '<meta name="robots" content="index, follow">',
+                 '<link rel="canonical" href="…/guides/cold-brew">'], marks={1: "pass", 2: "pass"})
+        s = dsection(col, "robots.txt", "Lines that apply to Googlebot")
+        code(s, ["User-agent: *", "Disallow: /cart/"], numbers=[1, 2])
+    return section_page(parent, name, "Indexability", w,
+                        "Whether search engines may crawl this page and add it to their index. Every test passed.",
+                        side=side)
 
 
 def raw_rendered(parent, name, w=DASH_W):
-    m = shell(parent, name, "Raw HTML vs rendered", w)
-    page_head(m, "Raw HTML vs rendered", score("fail", 58),
-              "Crawlers may read the HTML before JavaScript runs. The meta description and one JSON-LD block "
-              "only appear after it runs.")
-    tiles(m, [("Same in both", "4", "pass", "Title, canonical, robots meta, H1"),
-              ("Only after JavaScript", "1", "fail", "Meta description"),
-              ("Grows with JavaScript", "3", "warn", "Words, internal links, JSON-LD blocks")])
-    rows = [("pass", "Title", "Same", "Same"), ("fail", "Meta description", "Missing", "159 chars"),
-            ("pass", "Canonical", "Same", "Same"), ("pass", "Robots meta", "Same", "Same"),
-            ("pass", "H1", "Same", "Same"), ("warn", "Words", "412", "1,284"),
-            ("warn", "Internal links", "12", "47"), ("warn", "JSON-LD blocks", "1", "2")]
-
-    def check_cell(status, label):
-        def draw(box):
-            status_icon(box, status, 16)
-            text(box, label, 14, 500, "ink")
-        return draw
-
-    def value_cell(value, tone="ink"):
-        return lambda box: text(box, value, 14, 400 if value == "Same" else 700, tone, align="right", tnum=True)
-
-    s = dsection(m, "Compared", "Raw HTML fetched again without cookies, like a crawler")
-    table(s, [("Check", "fill", None), ("Raw HTML", 200, "right"), ("Rendered", 200, "right")],
-          [[check_cell(st, lb), value_cell(raw, "fail" if raw == "Missing" else "ink2"), value_cell(rend)]
-           for st, lb, raw, rend in rows], fills={1: "failBg"})
-
-    s = dsection(m, "The head, before and after JavaScript",
-                 action=lambda h: button(h, "View the full raw HTML", "secondary", ic="file-text", small=True))
-    row = hstack(s, "panes", gap=16, cross="min")
-    base = ['<head>', '  <title>Cold brew at home: the 12-hour method | Brewlab</title>',
-            f'  <link rel="canonical" href="https://{URL}">', '  <meta name="robots" content="index, follow">',
-            '  <script type="application/ld+json">{"@type": "BreadcrumbList", …}</script>',
-            '  <script src="/assets/app.js" defer></script>']
-    for title, lines, marks in (
-            ("Raw HTML", base + ["</head>"], {}),
-            ("Rendered, after JavaScript",
-             base + ['  <meta name="description" content="Learn how to make smooth cold brew…">',
-                     '  <script type="application/ld+json">{"@type": "Article", …}</script>', "</head>"],
-             {6: "fail", 7: "marker"})):
-        pane = vstack(row, f"pane/{title}", gap=8)
-        text(pane, title, 13, 700, "ink2")
-        code(pane, lines, marks=marks, numbers=list(range(1, len(lines) + 1)))
-    legend = hstack(s, "legend", gap=16)
-    for tone, label in (("failBg", "A tag crawlers need, added by JavaScript"),
-                        ("markerSoft", "Other content added by JavaScript")):
-        item = hstack(legend, f"legend/{label}", gap=6, sw="hug")
-        frame(item, "swatch", layout=None, w=14, h=14, sw="fixed", sv="fixed", radius=3, fill=tone, stroke="line")
-        text(item, label, 12, 400, "ink3", fill=False)
-    return m
-
-
-def web_vitals(parent, name, w=DASH_W):
-    m = shell(parent, name, "Core Web Vitals", w)
-    page_head(m, "Core Web Vitals", lambda h: chip(h, "Live", "pass", dot=True, size=13, weight=700),
-              "Measured on this visit, on your device and connection. Your visitors' numbers will differ. "
-              "INP updates while you use the page in its own tab.")
-    row = hstack(m, "metrics", gap=16, cross="min")
-    metric_card(row, "LCP", "Largest Contentful Paint", "2.1", "s", "pass", "Good", [2.5, 1.5, 2], 35,
-                ["Good up to 2.5 s", "Poor over 4 s"], "Largest element: the hero image, img.hero.")
-    metric_card(row, "CLS", "Cumulative Layout Shift", "0.18", "", "warn", "Needs work", [0.1, 0.15, 0.15], 45,
-                ["Good up to 0.1", "Poor over 0.25"], "Biggest shift: div.newsletter-banner pushed the text down 96 px.")
-    metric_card(row, "INP", "Interaction to Next Paint", "240", "ms", "warn", "Needs work", [200, 300, 300], 30,
-                ["Good up to 200 ms", "Poor over 500 ms"], "Slowest: a click on “Add to my list”.",
-                live="6 interactions so far. Keep using the page to refine it.")
-    left, right = columns(m, 440)
-    s = dsection(left, "What moved the numbers")
-    c = card(s)
-    causes = [("warn", "Layout shift, 0.14", "div.newsletter-banner", "Appeared 1.8 s after load, above the text."),
-              ("warn", "Slow interaction, 240 ms", "button.add-to-list", "Most of it was a long task in app.js."),
-              ("pass", "Largest element, 2.1 s", "img.hero", "Loaded early, with fetchpriority=\"high\".")]
-    for k, (status, title, element, sub) in enumerate(causes):
-        r = row_frame(c, f"cause/{title}", k == 0, cross="min", pad=[13, 16, 13, 16])
-        status_icon(r, status, 18)
-        col = vstack(r, "text", gap=3)
-        top = hstack(col, "top", gap=8)
-        text(top, title, 14, 700, "ink", fill=False)
-        text(top, element, 12, 400, "ink2", family=MONO)
-        text(col, sub, 13, 400, "ink3")
-        button(r, "Show on page", "ghost", ic="eye", small=True)
-    s = dsection(right, "Other timings")
-    c = card(s)
-    for k, (label, value) in enumerate((("Time to first byte", "380 ms"), ("First Contentful Paint", "1.2 s"),
-                                        ("Page weight", "1.9 MB"), ("Requests", "46"))):
-        line_row(c, label, value, first=k == 0)
-    banner(right, "neutral", "puzzle", "Data from real Chrome users (CrUX) needs a Google API key. "
-                                       "It could come later as an opt-in plugin.", title="Field data")
-    return m
-
-
-def ai_crawlers(parent, name, w=DASH_W):
-    m = shell(parent, name, "AI crawlers and llms.txt", w)
-    page_head(m, "AI crawlers and llms.txt", lambda h: chip(h, "Info, no score", "info", ic="info", size=13,
-                                                             weight=700),
-              "Who may crawl this site for AI, according to robots.txt. Blocking or allowing them is your choice, "
-              "so there is no score.")
-    tiles(m, [("Blocked", "3", None, "GPTBot, Google-Extended, CCBot", "lock"),
-              ("Allowed", "3", None, "1 by name, 2 through *", "check"),
-              ("llms.txt", "Found", "pass", "2.4 kB, 14 links")])
-    left, right = columns(m, 380)
-
-    def bot_cell(bot):
-        def draw(box):
-            icon(box, "bot", 16, "ink2")
-            text(box, bot, 14, 700, "ink", max_lines=1)
-        return draw
-
-    s = dsection(left, "AI crawlers in robots.txt")
-    table(s, [("Crawler", "fill", None), ("Owner", 110, None), ("Access", 100, None), ("Why", 210, None)],
-          [[bot_cell(bot), owner,
-            (lambda b: (lambda box: chip(box, "Blocked" if b else "Allowed", "neutral", ic="lock" if b else "check")))(
-                blocked),
-            (lambda r: (lambda box: text(box, r, 12, 400, "ink2", family=MONO if r.startswith("Line") else UI,
-                                         max_lines=1)))(rule)]
-           for bot, owner, blocked, rule in BOTS])
-    s = dsection(left, "llms.txt")
-    c = card(s)
-    line_row(c, "/llms.txt", "Found, 2.4 kB", first=True, status="pass")
-    line_row(c, "Title (H1)", "Brewlab", status="pass")
-    line_row(c, "Summary (blockquote)", "Present", status="pass")
-    line_row(c, "Links", "14 in 3 sections", status="pass")
-    line_row(c, "/llms-full.txt", "Not found", status="info", value_tone="ink2")
-    note(s, "llms.txt is a community proposal (llmstxt.org), not a web standard.")
-    s = dsection(right, "robots.txt", f"{HOST}/robots.txt, 200, 1.2 kB")
-    code(s, ROBOTS, marks={3: "marker", 4: "marker", 9: "marker", 10: "marker", 12: "marker", 13: "marker"},
-         numbers=list(range(1, len(ROBOTS) + 1)))
-    return m
-
-
-def json_ld(parent, name, w=DASH_W):
-    m = shell(parent, name, "JSON-LD", w)
-    page_head(m, "JSON-LD", score("warn", 80),
-              "2 blocks found. Article can show as a rich result; one recommended field is missing.")
-    tiles(m, [("Blocks", "2", None, "1 added by JavaScript", "braces"),
-              ("Valid", "2", "pass", "Article, BreadcrumbList"),
-              ("Recommended fields missing", "1", "warn", "dateModified in Article")])
-    left, right = columns(m, 480)
-    s = dsection(left, "Blocks on this page")
-    c = card(s)
-    head = row_frame(c, "block head", True, fill="sunken", pad=[12, 16, 12, 16])
-    icon(head, "braces", 16, "ink2")
-    text(head, "Article", 15, 700, "ink")
-    chip(head, "Added by JavaScript", "neutral")
-    fields = [("pass", "headline", PAGE_TITLE), ("pass", "image", "3 images"), ("pass", "datePublished", "2026-10-04"),
-              ("warn", "dateModified", "Recommended, missing"), ("pass", "author", "Person, Sam Rivera")]
-    for status, key, value in fields:
-        r = row_frame(c, f"field/{key}", False, pad=[10, 16, 10, 16], fill="warnBg" if status == "warn" else None)
-        status_icon(r, status, 16)
-        key_box = frame(r, "key", layout="horizontal", w=180, sw="fixed", sv="hug")
-        text(key_box, key, 13, 400, "ink", family=MONO)
-        text(r, value, 14, 500 if status == "warn" else 400, "warn" if status == "warn" else "ink", max_lines=1)
-    c = card(left)
-    head = row_frame(c, "block head", True, fill="sunken", pad=[12, 16, 12, 16])
-    icon(head, "braces", 16, "ink2")
-    text(head, "BreadcrumbList", 15, 700, "ink")
-    chip(head, "In the raw HTML", "neutral")
-    r = row_frame(c, "field/itemListElement", False, pad=[10, 16, 10, 16])
-    status_icon(r, "pass", 16)
-    text(r, "Home › Guides › Cold brew", 14, 400, "ink")
-    s = dsection(right, "Suggested fix", action=lambda h: button(h, "Copy JSON-LD", "secondary", ic="copy", small=True))
-    code(s, ['{', '  "@context": "https://schema.org",', '  "@type": "Article",', '  "headline": "Cold brew at home…",',
-             '  "datePublished": "2026-10-04",', '  "dateModified": "2026-11-20",',
-             '  "author": {"@type": "Person", "name": "Sam Rivera"}', '}'], marks={5: "marker"})
-    note(s, "Checked here against Google's rich result rules. Google's Rich Results Test has the final word.")
-    return m
+    def below(m):
+        s = dsection(m, "The head, before and after JavaScript",
+                     "Raw HTML fetched again without cookies, like a crawler",
+                     action=lambda h: button(h, "View the full raw HTML", "secondary", ic="file-text", small=True))
+        row = hstack(s, "panes", gap=16, cross="min")
+        base = ['<head>', f'  <title>{TITLE}</title>', '  <link rel="canonical" href="…/guides/cold-brew">',
+                '  <meta name="robots" content="index, follow">',
+                '  <script type="application/ld+json">{"@type": "BreadcrumbList", …}</script>',
+                '  <script src="/assets/app.js" defer></script>']
+        for title, lines, marks in (
+                ("Raw HTML", base + ["</head>"], {}),
+                ("Rendered, after JavaScript",
+                 base + ['  <meta name="description" content="Learn how to make smooth cold brew…">',
+                         '  <script type="application/ld+json">{"@type": "Article", …}</script>', "</head>"],
+                 {6: "fail", 7: "marker"})):
+            pane = vstack(row, f"pane/{title}", gap=8)
+            text(pane, title, 13, 700, "ink2")
+            code(pane, lines, marks=marks, numbers=list(range(1, len(lines) + 1)))
+        legend = hstack(s, "legend", gap=16)
+        for tone, label in (("failBg", "A tag crawlers need, added by JavaScript"),
+                            ("markerSoft", "Other content added by JavaScript")):
+            item = hstack(legend, f"legend/{label}", gap=6, sw="hug")
+            frame(item, "swatch", layout=None, w=14, h=14, sw="fixed", sv="fixed", radius=3, fill=tone,
+                  stroke="line")
+            text(item, label, 12, 400, "ink3", fill=False)
+    return section_page(parent, name, "Raw HTML vs rendered", w,
+                        "Crawlers may read the HTML before JavaScript runs. These tests compare it with the page "
+                        "after JavaScript.", below=below)
 
 
 def hreflang(parent, name, w=DASH_W):
-    m = shell(parent, name, "hreflang", w)
-    page_head(m, "hreflang", score("fail", 50),
-              "5 alternates declared. One returns 404 and one needs your permission to be checked.")
-    tiles(m, [("Alternates", "5", None, "Including x-default", "globe"), ("Valid", "3", "pass", "en, fr, x-default"),
-              ("Broken", "1", "fail", "es-MX returns 404"), ("Not checked", "1", "lock", "de needs your permission")])
     alts = [("en", URL, "200", "Itself", "pass", "This page"),
             ("fr", f"{HOST}/fr/guides/cold-brew", "200", "Yes", "pass", "Links back"),
             ("de", "de.brewlab.example/anleitungen/cold-brew", "Not checked", "Not checked", "lock",
@@ -567,62 +554,49 @@ def hreflang(parent, name, w=DASH_W):
             text(box, verdict, 13, 500, {"pass": "pass", "fail": "fail", "lock": "ink2"}[status], max_lines=1)
         return draw
 
-    s = dsection(m, "Alternates")
-    table(s, [("Language", 100, None), ("URL", "fill", None), ("Status", 110, None), ("Links back", 110, None),
-              ("Result", 280, None)],
-          [[lang_cell(lang), (lambda u: (lambda box: text(box, u, 14, 400, "ink2", max_lines=1)))(url), code_, back,
-            verdict_cell(status, verdict)] for lang, url, code_, back, status, verdict in alts],
-          fills={3: "failBg"})
-    left, right = columns(m, 560)
-    s = dsection(left, "Permission needed")
-    c = card(s, pad=18, gap=12, stroke="ink", sweight=1.5)
-    head = hstack(c, "title", gap=8)
-    icon(head, "lock", 18, "ink")
-    text(head, "Check de.brewlab.example too?", 16, 700, "ink")
-    text(c, "To see whether de.brewlab.example links back to this page, SEOLens needs to read that site. "
-            "Your browser asks you first. You can remove this access in Settings.", 14, 400, "ink2")
-    row = hstack(c, "actions", gap=8)
-    button(row, "Allow de.brewlab.example", "primary", small=True)
-    button(row, "Skip", "ghost", small=True)
-    s = dsection(right, "Tags on this page")
-    code(s, ['<link rel="alternate" hreflang="en" href="…/guides/cold-brew">',
-             '<link rel="alternate" hreflang="fr" href="…/fr/guides/cold-brew">',
-             '<link rel="alternate" hreflang="de" href="https://de.brewlab…">',
-             '<link rel="alternate" hreflang="es-MX" href="…/mx/guias/cold-brew">',
-             '<link rel="alternate" hreflang="x-default" href="…/guides/cold-brew">'], marks={3: "fail"})
-    return m
+    def below(m):
+        s = dsection(m, "Alternates", "5 tags in the head")
+        table(s, [("Language", 100, None), ("URL", "fill", None), ("Status", 110, None), ("Links back", 110, None),
+                  ("Result", 280, None)],
+              [[lang_cell(lang), (lambda u: (lambda box: text(box, u, 14, 400, "ink2", max_lines=1)))(url), code_,
+                back, verdict_cell(status, verdict)] for lang, url, code_, back, status, verdict in alts],
+              fills={3: "failBg"})
+    return section_page(parent, name, "hreflang", w,
+                        "The language versions of this page, and whether each one loads and links back.",
+                        below=below)
 
 
-def serp_result(parent, width, title_size, desc, name):
-    box = vstack(parent, name, gap=4, w=width, sw="fixed")
-    site = hstack(box, "site", gap=10)
-    fav = frame(site, "favicon", layout="horizontal", w=28, h=28, sw="fixed", sv="fixed", radius=14,
-                fill="sunken", main="center", cross="center")
-    text(fav, "B", 13, 800, "ink", family=SITE, fill=False)
-    col = vstack(site, "names", gap=0)
-    text(col, "Brewlab", 14, 500, "ink")
-    text(col, "https://www.brewlab.example › guides › cold-brew", 12, 400, "ink3", max_lines=1)
-    text(box, TITLE, title_size, 400, "info")
-    text(box, desc, 14, 400, "ink2")
-    return box
+def ai_crawlers(parent, name, w=DASH_W):
+    def bot_cell(bot):
+        def draw(box):
+            icon(box, "bot", 16, "ink2")
+            text(box, bot, 14, 700, "ink", max_lines=1)
+        return draw
+
+    def side(col):
+        s = dsection(col, "robots.txt", "200, 1.2 kB")
+        code(s, ROBOTS, marks={3: "marker", 4: "marker", 9: "marker", 10: "marker", 12: "marker", 13: "marker"},
+             numbers=list(range(1, len(ROBOTS) + 1)))
+        note(s, "llms.txt is a community proposal (llmstxt.org), not a web standard.")
+
+    def below(m):
+        s = dsection(m, "AI crawlers in robots.txt")
+        table(s, [("Crawler", "fill", None), ("Owner", 140, None), ("Access", 120, None), ("Why", 300, None)],
+              [[bot_cell(bot), owner,
+                (lambda b: (lambda box: chip(box, "Blocked" if b else "Allowed", "neutral",
+                                             ic="lock" if b else "check")))(blocked),
+                (lambda r: (lambda box: text(box, r, 12, 400, "ink2", family=MONO if r.startswith("Line") else UI,
+                                             max_lines=1)))(rule)]
+               for bot, owner, blocked, rule in BOTS])
+    return section_page(parent, name, "AI crawlers and llms.txt", w,
+                        "Who may crawl this site for AI, according to robots.txt. Blocking them or not is your "
+                        "choice, so these tests only inform.", side=side, side_w=380, below=below)
 
 
-def serp(parent, name, w=DASH_W):
-    m = shell(parent, name, "SERP preview", w)
-    page_head(m, "SERP preview", score("warn", 70),
-              "How the result may look, drawn at real size. The title fits; the description is cut after about "
-              "920 px.")
-    left, right = columns(m, 420)
-    cut = DESCRIPTION[:-len("in the fridge.")].rstrip() + " …"
-    s = dsection(left, "Desktop", "600 px wide, like a results page", action=lambda h: icon(h, "monitor", 18, "ink3"))
-    c = card(s, pad=24)
-    serp_result(c, 600, 20, cut, "desktop result")
-    s = dsection(left, "Mobile", "360 px wide", action=lambda h: icon(h, "smartphone", 18, "ink3"))
-    c = card(s, pad=24)
-    serp_result(c, 360, 18, DESCRIPTION[:118].rstrip() + " …", "mobile result")
+# --- Section pages: Content --------------------------------------------------------------------
 
-    s = dsection(right, "Widths")
-    c = card(s, pad=16, gap=16)
+def widths_card(parent):
+    c = card(parent, pad=16, gap=16)
     t = vstack(c, "title width", gap=6)
     r = hstack(t, "label", gap=8)
     status_icon(r, "pass", 16)
@@ -636,21 +610,75 @@ def serp(parent, name, w=DASH_W):
     text(r, "1,012 of 920 px", 13, 700, "warn", fill=False, tnum=True)
     meter(d, 920, 920, over=92)
     text(d, "About 92 px, the last 14 characters, will be cut.", 12, 500, "warn")
+    return c
 
-    s = dsection(right, "Try another version")
-    c = card(s, pad=16, gap=14)
-    new_title = "Cold brew at home: 12 hours, 3 steps | Brewlab"
-    new_desc = "Smooth cold brew at home with our 12-hour method: grind, ratio, filtering and how long it keeps."
-    field(c, "Title", new_title, f"{len(new_title)} chars, 398 px", focused=True, meta_tone="pass")
-    field(c, "Description", new_desc, f"{len(new_desc)} chars, 610 px", meta_tone="pass")
-    row = hstack(c, "actions", gap=8)
-    button(row, "Copy both", "secondary", ic="copy", small=True)
-    button(row, "Reset", "ghost", small=True)
-    note(right, "A preview only. Search engines may rewrite titles and descriptions.")
-    return m
+
+def title_description(parent, name, w=DASH_W):
+    def side(col):
+        s = dsection(col, "Width in search results", "Desktop")
+        widths_card(s)
+        s = dsection(col, "Lengths")
+        c = card(s)
+        line_row(c, "Title", f"{len(TITLE)} characters", first=True)
+        line_row(c, "Meta description", f"{len(DESCRIPTION)} characters")
+        note(col, "Search engines cut by width in pixels, not by characters.")
+    return section_page(parent, name, "Title and description", w,
+                        "The title fits. The meta description runs past the width desktop results give it.",
+                        side=side)
+
+
+def headings(parent, name, w=DASH_W):
+    def side(col):
+        s = dsection(col, "Outline", "8 headings")
+        c = card(s)
+        outline = [(1, PAGE_TITLE), (2, "What you need"), (3, "Coffee"), (3, "Water"), (2, "The 12-hour method"),
+                   (4, "Straining"), (2, "How long it keeps"), (2, "Questions")]
+        for k, (level, label) in enumerate(outline):
+            skipped = level == 4
+            r = row_frame(c, f"h{level}", k == 0, gap=8, pad=[9, 14, 9, 14 + (level - 1) * 16],
+                          fill="warnBg" if skipped else None)
+            chip(r, f"H{level}", "warn" if skipped else "neutral", size=11, weight=700)
+            text(r, label, 14, 400, "ink", max_lines=1)
+            if skipped:
+                text(r, "Skips H3", 12, 700, "warn", fill=False)
+        note(s, "1 H1, 4 H2, 2 H3, 1 H4. Screen readers use this outline to move around the page.")
+    return section_page(parent, name, "Headings", w, "One H1 and a clear outline, except for one skipped level.",
+                        side=side)
+
+
+def structured_data(parent, name, w=DASH_W):
+    def block_head(c, title, where):
+        head = row_frame(c, "block head", True, fill="sunken", pad=[12, 16, 12, 16])
+        icon(head, "braces", 16, "ink2")
+        text(head, title, 15, 700, "ink")
+        chip(head, where, "neutral")
+
+    def side(col):
+        s = dsection(col, "Blocks on this page", "JSON-LD")
+        c = card(s)
+        block_head(c, "Article", "Added by JavaScript")
+        fields = [("pass", "headline", PAGE_TITLE), ("pass", "image", "3 images"),
+                  ("pass", "datePublished", "2026-10-04"), ("warn", "dateModified", "Recommended, missing"),
+                  ("pass", "author", "Person, Sam Rivera")]
+        for status, key, value in fields:
+            r = row_frame(c, f"field/{key}", False, pad=[10, 16, 10, 16], fill="warnBg" if status == "warn" else None)
+            status_icon(r, status, 16)
+            key_box = frame(r, "key", layout="horizontal", w=150, sw="fixed", sv="hug")
+            text(key_box, key, 13, 400, "ink", family=MONO)
+            text(r, value, 14, 500 if status == "warn" else 400, "warn" if status == "warn" else "ink", max_lines=1)
+        c = card(s)
+        block_head(c, "BreadcrumbList", "In the raw HTML")
+        r = row_frame(c, "field/itemListElement", False, pad=[10, 16, 10, 16])
+        status_icon(r, "pass", 16)
+        text(r, "Home › Guides › Cold brew", 14, 400, "ink")
+        note(s, "Checked against Google's rich result rules. Google's Rich Results Test has the final word.")
+    return section_page(parent, name, "Structured data", w,
+                        "2 JSON-LD blocks, Article and BreadcrumbList. Article can show as a rich result; it misses "
+                        "one recommended field.", side=side, side_w=480)
 
 
 TABLE_LINKS = [  # anchor, url, count, type, rels, status
+    ("Grind size chart", "/guides/grind-size", 1, "Internal", [], "301"),
     ("this burr grinder", "amzn.example/dp/B0C7", 1, "External", ["sponsored", "nofollow"], "lock"),
     ("cold brew ratio calculator", "/tools/ratio", 1, "Internal", [], "200"),
     ("Specialty Coffee Association", "sca.example/brewing", 1, "External", [], "lock"),
@@ -658,24 +686,16 @@ TABLE_LINKS = [  # anchor, url, count, type, rels, status
     ("Buy the 1 L jar", "shop.example/jar", 1, "External", ["sponsored"], "lock"),
     ("Guides", "/guides", 3, "Internal", [], "200"),
     ("Home", "/", 2, "Internal", [], "200"),
-    ("Grind size chart", "/guides/grind-size", 1, "Internal", [], "301"),
-    ("Brewlab newsletter", "/newsletter", 1, "Internal", [], "200"),
 ]
 
 
 def links(parent, name, w=DASH_W):
-    m = shell(parent, name, "Links", w)
-    page_head(m, "Links", score("pass", 92), "64 links, 58 unique. 9 carry nofollow, sponsored or ugc.")
-    tiles(m, [("Total", "64", None, None, "link"), ("Unique", "58", None, None, "link"),
-              ("Internal", "47", None, None, "link"), ("External", "17", None, None, "external-link"),
-              ("With rel", "9", None, None, "highlighter")])
-    bar = hstack(m, "toolbar", gap=12)
-    segmented(bar, ["All 64", "Internal 47", "External 17", "With rel 9"], "All 64", full=False)
-    search_box(bar, "Filter by URL or anchor text")
-    spacer(bar)
-    button(bar, "Highlight on page", "primary", ic="highlighter", small=True)
-    button(bar, "Check status codes", "secondary", ic="rotate-cw", small=True)
-    button(bar, "Export CSV", "secondary", ic="download", small=True)
+    def side(col):
+        s = dsection(col, "Counts")
+        c = card(s)
+        for k, (label, value) in enumerate((("Links", "64"), ("Unique URLs", "58"), ("Internal", "47"),
+                                            ("External", "17"), ("With nofollow, sponsored or ugc", "9"))):
+            line_row(c, label, value, first=k == 0)
 
     def url_cell(url, count):
         def draw(box):
@@ -697,23 +717,77 @@ def links(parent, name, w=DASH_W):
         def draw(box):
             if status == "lock":
                 icon(box, "lock", 14, "ink3")
-                text(box, "Needs access", 13, 400, "ink3")
+                text(box, "Not checked", 13, 400, "ink3")
             else:
-                chip(box, f"HTTP {status}", "pass" if status == "200" else "info", size=12, weight=700)
+                chip(box, f"HTTP {status}", "pass" if status == "200" else "warn", size=12, weight=700)
         return draw
 
-    rows = [[(lambda a: (lambda box: text(box, a, 14, 500, "ink", max_lines=1)))(anchor), url_cell(url, count), kind,
-             rel_cell(rels), status_cell(status)] for anchor, url, count, kind, rels, status in TABLE_LINKS]
+    def below(m):
+        s = dsection(m, "Every link on the page", gap=12)
+        bar = hstack(s, "toolbar", gap=12)
+        segmented(bar, ["All 64", "Internal 47", "External 17", "With rel 9"], "All 64", full=False)
+        search_box(bar, "Filter by URL or anchor text")
+        spacer(bar)
+        button(bar, "Highlight on page", "primary", ic="highlighter", small=True)
+        button(bar, "Export CSV", "secondary", ic="download", small=True)
+        rows = [[(lambda a: (lambda box: text(box, a, 14, 500, "ink", max_lines=1)))(anchor), url_cell(url, count),
+                 kind, rel_cell(rels), status_cell(status)] for anchor, url, count, kind, rels, status in TABLE_LINKS]
 
-    def foot(f):
-        text(f, f"Showing {len(TABLE_LINKS)} of 58 unique links", 13, 400, "ink3")
-        button(f, "Previous", "ghost", ic="chevron-left", small=True, opacity=0.45)
-        button(f, "Next", "secondary", small=True)
+        def foot(f):
+            text(f, f"Showing {len(TABLE_LINKS)} of 58 unique links", 13, 400, "ink3")
+            button(f, "Previous", "ghost", ic="chevron-left", small=True, opacity=0.45)
+            button(f, "Next", "secondary", small=True)
 
-    table(m, [("Anchor text", "fill", None), ("URL", "fill", None), ("Type", 100, None), ("rel", 200, None),
-              ("Status", 150, None)], rows, fills={0: "markerSoft"}, foot=foot)
-    note(m, "Same-site links are checked right away. Other sites need your permission.")
-    return m
+        table(s, [("Anchor text", "fill", None), ("URL", "fill", None), ("Type", 100, None), ("rel", 200, None),
+                  ("Status", 150, None)], rows, fills={0: "warnBg"}, foot=foot)
+        note(s, "Same-site links are checked right away. Other sites need your permission.")
+    return section_page(parent, name, "Links", w, "64 links, 58 unique. One internal link redirects, and external "
+                                                  "links wait for your permission.", side=side, below=below)
+
+
+# --- Section pages: Performance and page quality ----------------------------------------------
+
+def web_vitals(parent, name, w=DASH_W):
+    def hero(m):
+        row = hstack(m, "metrics", gap=16, cross="min")
+        metric_card(row, "LCP", "Largest Contentful Paint", "2.1", "s", "pass", "Good", [2.5, 1.5, 2], 35,
+                    ["Good up to 2.5 s", "Poor over 4 s"], "Largest element: the hero image, img.hero.")
+        metric_card(row, "CLS", "Cumulative Layout Shift", "0.18", "", "warn", "Needs work", [0.1, 0.15, 0.15], 45,
+                    ["Good up to 0.1", "Poor over 0.25"], "Biggest shift: div.newsletter-banner, 96 px.")
+        metric_card(row, "INP", "Interaction to Next Paint", "240", "ms", "warn", "Needs work", [200, 300, 300], 30,
+                    ["Good up to 200 ms", "Poor over 500 ms"], "Slowest: a click on “Add to my list”.",
+                    live="6 interactions so far. Keep using the page to refine it.")
+
+    def side(col):
+        s = dsection(col, "Page weight")
+        c = card(s)
+        for k, (label, value) in enumerate((("Transferred", "1.9 MB"), ("Requests", "46"), ("JavaScript", "612 kB"),
+                                            ("Images", "1.1 MB"))):
+            line_row(c, label, value, first=k == 0)
+        banner(col, "neutral", "puzzle", "Data from real Chrome users (CrUX) needs a Google API key. "
+                                         "It could come later as an opt-in plugin.", title="Field data")
+
+    return section_page(parent, name, "Core Web Vitals", w,
+                        "Measured on this visit, on your device and connection. Your visitors' numbers will differ. "
+                        "INP updates while you use the page in its own tab.", hero=hero, side=side, side_w=400)
+
+
+def readability(parent, name, w=DASH_W):
+    def side(col):
+        s = dsection(col, "Reading ease")
+        c = card(s, pad=18, gap=12)
+        top = hstack(c, "score", gap=10, cross="baseline")
+        text(top, "64", 40, 700, "ink", fill=False, tnum=True)
+        text(top, "Flesch reading ease", 14, 500, "ink2")
+        chip(top, "Plain English", "pass")
+        scale_bar(c, [50, 10, 40], 64, ["0, very hard", "100, very easy"], tones=("fail", "warn", "pass"))
+        c = card(s)
+        for k, (label, value) in enumerate((("Words", "1,284"), ("Sentences", "76"), ("Average sentence", "17 words"),
+                                            ("Language", "English"))):
+            line_row(c, label, value, first=k == 0)
+    return section_page(parent, name, "Readability", w,
+                        "How easy the text is to read. Google doesn't use readability to rank pages; it is here "
+                        "because a page people can read is a better page.", side=side)
 
 
 def contrast_pair(c, fg, bg, needs, count, first, large=False):
@@ -722,41 +796,67 @@ def contrast_pair(c, fg, bg, needs, count, first, large=False):
                    stroke="line", main="center", cross="center")
     text(sample, "Aa", 18 if large else 15, 700, fg, fill=False)
     col = vstack(r, "text", gap=2)
-    text(col, f"{ratio(fg, bg):.1f}:1, needs {needs}:1", 14, 700, "ink")
+    text(col, f"{r1(fg, bg)}, needs {needs}:1", 14, 700, "ink")
     text(col, f"{fg} on {bg}", 12, 400, "ink2", family=MONO)
-    text(r, count + (", large text" if large else ""), 13, 400, "ink3", fill=False)
-    button(r, "Show", "ghost", ic="eye", small=True)
+    text(r, count + (", large" if large else ""), 13, 400, "ink3", fill=False)
     status_icon(r, "fail", 18)
 
 
-def quality(parent, name, w=DASH_W):
-    m = shell(parent, name, "Page quality", w)
-    page_head(m, "Page quality", lede="How easy this page is to read and use.")
-    banner(m, "info", "info", "Google doesn't use readability or contrast to rank pages. They are here because "
-                              "a page people can read is a better page.", title="Quality, not ranking")
-    row = hstack(m, "quality columns", gap=24, cross="min")
-    s = dsection(row, "Readability")
-    c = card(s, pad=18, gap=12)
-    top = hstack(c, "score", gap=10, cross="baseline")
-    text(top, "64", 40, 700, "ink", fill=False, tnum=True)
-    text(top, "Flesch reading ease", 14, 500, "ink2")
-    chip(top, "Plain English", "pass")
-    scale_bar(c, [50, 10, 40], 64, ["0, very hard", "100, very easy"], tones=("fail", "warn", "pass"))
-    c2 = card(s)
-    line_row(c2, "Average sentence", "17 words", first=True)
-    line_row(c2, "Sentences over 25 words", "6", status="warn")
-    line_row(c2, "Words", "1,284")
-    line_row(c2, "Language", "English")
-    s = dsection(row, "Text contrast", "WCAG 2.2 AA")
-    c = card(s)
-    pairs = [("#9AA3AD", "#FFFFFF", 4.5, "12 elements", False), ("#FFFFFF", "#F2A33A", 3, "2 elements", True),
-             ("#7C8794", "#F4F4F4", 4.5, "5 elements", False)]
-    for k, (fg, bg, needs, count, large) in enumerate(pairs):
-        contrast_pair(c, fg, bg, needs, count, k == 0, large)
-    r = row_frame(c, "passing", False, pad=[12, 16, 12, 16])
-    status_icon(r, "pass", 18)
-    text(r, "41 other colour pairs pass", 14, 400, "ink")
-    note(s, "4.5:1 for body text, 3:1 for large text (24 px, or 19 px bold).")
+def text_contrast(parent, name, w=DASH_W):
+    def side(col):
+        s = dsection(col, "Failing colour pairs", "WCAG 2.2 AA")
+        c = card(s)
+        pairs = [("#9AA3AD", "#FFFFFF", 4.5, "12 elements", False), ("#7C8794", "#F4F4F4", 4.5, "5 elements", False),
+                 ("#FFFFFF", "#F2A33A", 3, "2 elements", True)]
+        for k, (fg, bg, needs, count, large) in enumerate(pairs):
+            contrast_pair(c, fg, bg, needs, count, k == 0, large)
+        note(s, "4.5:1 for body text, 3:1 for large text (24 px, or 19 px bold).")
+    return section_page(parent, name, "Text contrast", w,
+                        "Whether text stands out enough from its background. Google doesn't use contrast to rank "
+                        "pages; people with low vision, or a phone in the sun, need it.", side=side, side_w=440)
+
+
+# --- Tools -------------------------------------------------------------------------------------
+
+def serp_result(parent, width, title_size, desc, name):
+    box = vstack(parent, name, gap=4, w=width, sw="fixed")
+    site = hstack(box, "site", gap=10)
+    fav = frame(site, "favicon", layout="horizontal", w=28, h=28, sw="fixed", sv="fixed", radius=14,
+                fill="sunken", main="center", cross="center")
+    text(fav, "B", 13, 800, "ink", family=SITE, fill=False)
+    col = vstack(site, "names", gap=0)
+    text(col, "Brewlab", 14, 500, "ink")
+    text(col, "https://www.brewlab.example › guides › cold-brew", 12, 400, "ink3", max_lines=1)
+    text(box, TITLE, title_size, 400, "info")
+    text(box, desc, 14, 400, "ink2")
+    return box
+
+
+def serp(parent, name, w=DASH_W):
+    m = shell(parent, name, "SERP preview", w)
+    page_head(m, "SERP preview", lede="How the result may look, drawn at real size. Try other titles and "
+                                      "descriptions before you change the page.")
+    left, right = columns(m, 420)
+    cut = DESCRIPTION[:-len("in the fridge.")].rstrip() + " …"
+    s = dsection(left, "Desktop", "600 px wide, like a results page", action=lambda h: icon(h, "monitor", 18, "ink3"))
+    c = card(s, pad=24)
+    serp_result(c, 600, 20, cut, "desktop result")
+    s = dsection(left, "Mobile", "360 px wide", action=lambda h: icon(h, "smartphone", 18, "ink3"))
+    c = card(s, pad=24)
+    serp_result(c, 360, 18, DESCRIPTION[:118].rstrip() + " …", "mobile result")
+
+    s = dsection(right, "Widths")
+    widths_card(s)
+    s = dsection(right, "Try another version")
+    c = card(s, pad=16, gap=14)
+    new_title = "Cold brew at home: 12 hours, 3 steps | Brewlab"
+    new_desc = "Smooth cold brew at home with our 12-hour method: grind, ratio, filtering and how long it keeps."
+    field(c, "Title", new_title, f"{len(new_title)} chars, 398 px", focused=True, meta_tone="pass")
+    field(c, "Description", new_desc, f"{len(new_desc)} chars, 610 px", meta_tone="pass")
+    row = hstack(c, "actions", gap=8)
+    button(row, "Copy both", "secondary", ic="copy", small=True)
+    button(row, "Reset", "ghost", small=True)
+    note(right, "A preview only. Search engines may rewrite titles and descriptions.")
     return m
 
 
@@ -808,7 +908,7 @@ def settings(parent, name, w=DASH_W):
     s = dsection(left, "Appearance")
     segmented(s, ["System", "Light", "Dark"], "System")
 
-    s = dsection(right, "Site access", "Asked only when a check needs it")
+    s = dsection(right, "Site access", "Asked only when a test needs it")
     c = card(s)
     access = [("This tab, when you call SEOLens", "Ends when you leave the page", None),
               ("de.brewlab.example", "Allowed 2 Dec, to check hreflang", "Remove"),
@@ -842,9 +942,27 @@ def settings(parent, name, w=DASH_W):
     return m
 
 
+def markdown_preview():
+    """The first lines of the Markdown export, written from the same tests as the screens."""
+    n = counts()
+    lines = ["# SEOLens audit", f"https://{URL}", f"2 Dec 2026, 14:32, {len(all_tests())} tests", ""]
+    for status, label in GROUPS[:3]:
+        items = [(s, t) for s, t in all_tests() if t.status == status]
+        lines.append(f"## {label} ({len(items)})")
+        for s, t in items[:3] if status == "warn" else items:
+            lines.append(f"- {s}: {t.title}")
+            if status == "fail":
+                lines.append(f"  - How to fix: {t.fix}")
+        if status == "warn":
+            lines.append(f"- … {len(items) - 3} more")
+        lines.append("")
+    lines += [f"## Passed ({n['pass']})", "…"]
+    return lines
+
+
 def export(parent, name, w=DASH_W):
     m = shell(parent, name, "Export", w)
-    page_head(m, "Export", lede="Save this report for a ticket, a spreadsheet or a script. Exports stay on your "
+    page_head(m, "Export", lede="Save the audit for a ticket, a spreadsheet or a script. Exports stay on your "
                                 "device.")
     row = hstack(m, "columns", gap=24, cross="min")
     left_box = vstack(row, "options", gap=28, w=420, sw="fixed")
@@ -852,7 +970,7 @@ def export(parent, name, w=DASH_W):
     s = dsection(left_box, "Format")
     c = card(s)
     for k, (fmt, sub) in enumerate((("Markdown", "For notes, tickets and pull requests"),
-                                    ("CSV", "One row per check, for spreadsheets"), ("JSON", "Everything, for scripts"))):
+                                    ("CSV", "One row per test, for spreadsheets"), ("JSON", "Everything, for scripts"))):
         on = k == 0
         r = row_frame(c, f"format/{fmt}", k == 0, cross="min", fill="markerSoft" if on else None, pad=[13, 16, 13, 16])
         radio(r, on)
@@ -861,18 +979,14 @@ def export(parent, name, w=DASH_W):
         text(col, sub, 13, 400, "ink3")
     s = dsection(left_box, "Include")
     c = card(s)
-    for k, (label, on) in enumerate((("Passed checks too", True), ("Suggested fixes", True),
+    for k, (label, on) in enumerate((("Passed tests too", False), ("How to fix and tips", True),
                                      ("Page URL and time", True), ("Code excerpts", False))):
         r = row_frame(c, f"include/{label}", k == 0, pad=[11, 16, 11, 16])
         checkbox(r, on)
         text(r, label, 14, 400, "ink")
     s = dsection(right, "Preview", action=lambda h: (button(h, "Download .md", "secondary", ic="download", small=True),
                                                      button(h, "Copy Markdown", "primary", ic="copy", small=True)))
-    code(s, ["# SEOLens report", f"{URL}", "2 Dec 2026, 14:32", "", "## Fix first",
-             "- [fail] Meta description added by JavaScript", "- [fail] es-MX alternate returns 404",
-             "- [warn] Description cut at about 920 px", "", "## Scores", "| Check | Score |", "|---|---|",
-             "| Meta and headings | 72 |", "| Raw HTML vs rendered | 58 |", "| Core Web Vitals | 74 |",
-             "| JSON-LD | 80 |", "| hreflang | 50 |", "| SERP preview | 70 |", "| Links | 92 |", "…"])
+    code(s, markdown_preview())
     return m
 
 
@@ -892,24 +1006,26 @@ def quick_view(parent, name, x=None, y=None, extra=None):
     icon(meta, "clock", 14, "ink3")
     text(meta, ANALYSED, 12, 400, "ink3")
 
+    n = counts()
     row = hstack(p, "counts", gap=8, pad=[14, 16, 0, 16], cross="min")
-    for status, label, value in (("fail", "To fix", "2"), ("warn", "To check", "6"), ("pass", "Passed", "31")):
+    for status, label in (("fail", "Failed"), ("warn", "To improve"), ("pass", "Passed")):
         c = card(row, f"count/{label}", pad=[10, 12, 10, 12], gap=2)
-        text(c, value, 22, 700, "ink", tnum=True)
-        lab = hstack(c, "label", gap=5)
-        status_icon(lab, status, 14)
-        text(lab, label, 12, 500, "ink2")
+        v = hstack(c, "value", gap=6)
+        status_icon(v, status, 16)
+        text(v, str(n[status]), 22, 700, "ink", tnum=True)
+        text(c, label, 12, 500, "ink2")
 
     s = vstack(p, "fix first", gap=8, pad=[16, 16, 0, 16])
     head = hstack(s, "head", gap=8)
     text(head, "Fix first", 13, 700, "ink2")
+    text(head, f"{len(problems())} problems in all", 12, 400, "ink3", fill=False)
     c = card(s)
-    for k, (status, label, family) in enumerate(FIX_FIRST):
-        r = row_frame(c, "finding", k == 0, cross="min", pad=[11, 12, 11, 12])
-        status_icon(r, status, 16)
+    for k, (section, t) in enumerate(fix_first(3)):
+        r = row_frame(c, "problem", k == 0, cross="min", pad=[11, 12, 11, 12])
+        status_icon(r, t.status, 16)
         col = vstack(r, "text", gap=2)
-        text(col, label, 14, 500, "ink")
-        text(col, family, 12, 400, "ink3")
+        text(col, t.title, 14, 500, "ink")
+        text(col, section, 12, 400, "ink3")
 
     acts = vstack(p, "actions", gap=8, pad=[16, 16, 0, 16])
     button(acts, "Open full report", "primary", ic="external-link", full=True)
@@ -922,7 +1038,11 @@ def quick_view(parent, name, x=None, y=None, extra=None):
     return p
 
 
-PAGES = [("Overview", overview), ("Meta and headings", meta_headings), ("Raw HTML vs rendered", raw_rendered),
-         ("Core Web Vitals", web_vitals), ("AI crawlers and llms.txt", ai_crawlers), ("JSON-LD", json_ld),
-         ("hreflang", hreflang), ("SERP preview", serp), ("Links", links), ("Page quality", quality),
-         ("Settings", settings), ("Export", export)]
+SECTION_PAGES = {"Indexability": indexability, "Raw HTML vs rendered": raw_rendered, "hreflang": hreflang,
+                 "AI crawlers and llms.txt": ai_crawlers, "Title and description": title_description,
+                 "Headings": headings, "Structured data": structured_data, "Links": links,
+                 "Core Web Vitals": web_vitals, "Readability": readability, "Text contrast": text_contrast}
+assert list(SECTION_PAGES) == SECTIONS, "one page per section, in sidebar order"
+
+PAGES = ([("Overview", overview), ("Audit", audit)] + list(SECTION_PAGES.items())
+         + [("SERP preview", serp), ("Settings", settings), ("Export", export)])
