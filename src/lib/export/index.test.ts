@@ -66,4 +66,9 @@ describe('exports of the sample page', () => {
     expect(md).toContain('## Problems');
     expect(md).toContain('Page quality: how easy the page is to read, not how it ranks.');
   });
+
+  test('a mono value with backtick runs keeps its code span whole', () => {
+    const odd = results.map((r, i) => (i === 0 ? { ...r, found: 'a ` b `` c', mono: true } : r));
+    expect(reportMarkdown(snapshot, odd).content).toContain('``` a ` b `` c ```');
+  });
 });

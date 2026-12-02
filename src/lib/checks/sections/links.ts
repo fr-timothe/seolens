@@ -4,12 +4,13 @@
 //          the user allows their sites, links without text, javascript:
 //          links and rel values.
 // Exports: linksChecks, EXTERNAL_ORIGINS_MAX
-// Depends: model/snapshot, checks/result, checks/format
+// Depends: model/snapshot, checks/result, checks/format, origin-pattern
 // ==============================================================
 import type { TestResult } from '../../model/types';
 import type { LinkFact, LinkStatus, PageSnapshot } from '../../model/snapshot';
 import { makeTest, showOnPage, skipAction } from '../result';
 import { num, plural, quoted } from '../format';
+import { originPattern } from '../../origin-pattern';
 
 const S = 'links';
 
@@ -107,7 +108,7 @@ function externalTests(s: PageSnapshot): TestResult[] {
         measure: plural(external.length, 'link'),
         says: `Checking where they lead means reading ${plural(origins.length, 'other site')}. Your browser asks you first.${more}`,
         actions: [
-          { kind: 'request-origins', label: 'Check status codes', origins: asked.map((o) => `${o}/*`), purpose: 'external-links' },
+          { kind: 'request-origins', label: 'Check status codes', origins: [...new Set(asked.map(originPattern))], purpose: 'external-links' },
           skipAction(),
         ],
       }),

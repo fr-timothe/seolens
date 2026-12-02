@@ -51,3 +51,14 @@ describe('runChecks on the sample page', () => {
     expect(counts(results)).toEqual({ fail: 4, warn: 11, lock: 2, info: 4, pass: 33 });
   });
 });
+
+describe('runChecks on unexpected data', () => {
+  test('a section that throws gives one info test, the others still run', () => {
+    const broken = sampleSnapshot();
+    (broken as unknown as { headings: unknown }).headings = null;
+    const out = runChecks(broken, fakeCtx);
+    const headings = out.filter((r) => r.section === 'headings');
+    expect(headings.map((r) => [r.id, r.status])).toEqual([['headings.error', 'info']]);
+    expect(out.some((r) => r.section === 'links')).toBe(true);
+  });
+});

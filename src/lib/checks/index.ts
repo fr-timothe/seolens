@@ -37,14 +37,44 @@ const BY_SECTION: Readonly<Record<SectionId, (s: PageSnapshot, ctx: CheckContext
 /**
  * Runs every test on `snapshot`. Pure: no browser API, no network.
  * Returns the results grouped by section in sidebar order; inside a section, worst
- * status first, then the section's own order. Never throws on a well-formed snapshot.
+ * status first, then the section's own order. Ids are unique (the UI keys lists by
+ * id). Never throws: a section that throws on unexpected page data gives one info
+ * test with the error instead of breaking the whole report.
  */
 export function runChecks(snapshot: PageSnapshot, ctx: CheckContext): TestResult[] {
   const rank = (r: TestResult): number => STATUS_ORDER.indexOf(r.status);
-  return SECTIONS.flatMap((section) =>
-    BY_SECTION[section](snapshot, ctx)
+  const results = SECTIONS.flatMap((section) =>
+    runSection(section, snapshot, ctx)
       .map((r, i) => ({ r, i }))
       .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
       .map(({ r }) => r),
   );
+  return uniqueIds(results);
+}
+
+function runSection(section: SectionId, snapshot: PageSnapshot, ctx: CheckContext): TestResult[] {
+  try {
+    return BY_SECTION[section](snapshot, ctx);
+  } catch (error) {
+    return [
+      {
+        id: `${section}.error`,
+        section,
+        status: 'info',
+        title: 'This section could not be checked',
+        says: 'SEOLens met page data it did not expect. The other sections are not affected.',
+        found: error instanceof Error ? error.message : String(error),
+      },
+    ];
+  }
+}
+
+/** Suffixes repeated ids with -2, -3… so keyed lists never see a duplicate. */
+function uniqueIds(results: TestResult[]): TestResult[] {
+  const seen = new Map<string, number>();
+  return results.map((r) => {
+    const n = (seen.get(r.id) ?? 0) + 1;
+    seen.set(r.id, n);
+    return n === 1 ? r : { ...r, id: `${r.id}-${n}` };
+  });
 }

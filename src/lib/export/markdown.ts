@@ -16,10 +16,12 @@ function esc(text: string): string {
   return text.replace(/([\\`*_[\]<>#|~])/g, '\\$1').replace(/\r?\n/g, ' ');
 }
 
+/** A code span whose fence is one backtick longer than the longest run inside (CommonMark). */
 function code(text: string): string {
   const flat = text.replace(/\r?\n/g, ' ');
-  const ticks = flat.includes('`') ? '``' : '`';
-  return `${ticks}${ticks === '``' ? ` ${flat} ` : flat}${ticks}`;
+  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length));
+  const ticks = '`'.repeat(longest + 1);
+  return longest > 0 ? `${ticks} ${flat} ${ticks}` : `${ticks}${flat}${ticks}`;
 }
 
 function timeOf(ms: number): string {

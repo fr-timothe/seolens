@@ -4,13 +4,14 @@
 //          codes, duplicates, and each alternate loads and links back.
 //          Alternates on other origins wait for the user's permission.
 // Exports: hreflangChecks
-// Depends: model/snapshot, checks/result, checks/format, checks/lang-codes
+// Depends: model/snapshot, checks/result, checks/format, checks/lang-codes, origin-pattern
 // ==============================================================
 import type { TestResult } from '../../model/types';
 import type { HreflangFact, PageSnapshot } from '../../model/snapshot';
 import { makeTest, skipAction } from '../result';
 import { joinWords, plural } from '../format';
 import { hreflangProblem } from '../lang-codes';
+import { originPattern } from '../../origin-pattern';
 
 const S = 'hreflang';
 
@@ -192,7 +193,7 @@ function lockTest(alts: { langs: string[]; alt: HreflangFact }[]): TestResult {
       {
         kind: 'request-origins',
         label: hosts.length === 1 ? `Allow ${hosts[0] ?? ''}` : `Allow ${hosts.length} sites`,
-        origins: origins.map((o) => `${o}/*`),
+        origins: [...new Set(origins.map(originPattern))],
         purpose: 'hreflang',
       },
       skipAction(),

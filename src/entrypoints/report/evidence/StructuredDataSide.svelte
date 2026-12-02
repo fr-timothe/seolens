@@ -64,7 +64,7 @@
         {#if view.items.length > 1}<p class="item-type">{item.types.join(', ') || 'No @type'}</p>{/if}
         {#if item.fields}
           <ul class="fields">
-            {#each item.fields as field (field.key)}
+            {#each item.fields as field, f (f)}
               <li class="field-{field.status}">
                 <StatusIcon status={field.status} />
                 <span class="key mono">{field.key}</span>

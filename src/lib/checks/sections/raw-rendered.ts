@@ -207,10 +207,30 @@ function unavailable(s: PageSnapshot): TestResult {
   });
 }
 
+/** URL without its fragment and trailing slash, to compare two addresses of one page. */
+function samePage(a: string, b: string): boolean {
+  const norm = (u: string): string => u.split('#')[0]!.replace(/\/$/, '');
+  return norm(a) === norm(b);
+}
+
+/** The fetch without cookies ended on another page (often a login or consent page). */
+function landedElsewhere(s: PageSnapshot): boolean {
+  return s.raw.redirected && !samePage(s.raw.finalUrl, s.url);
+}
+
+function elsewhere(s: PageSnapshot): TestResult {
+  return makeTest(S, 'unavailable', 'info', 'Raw HTML not compared', {
+    says: 'SEOLens fetches the page again without cookies, as a crawler would. That fetch was sent to another page, perhaps a login or consent page, so comparing it would mislead.',
+    found: `Redirected to ${s.raw.finalUrl}`,
+    mono: true,
+  });
+}
+
 /** Raw HTML vs rendered tests; one info test when the raw HTML is missing. Never throws. */
 export function rawRenderedChecks(s: PageSnapshot): TestResult[] {
   const raw = s.raw.facts;
   if (!raw) return [unavailable(s)];
+  if (landedElsewhere(s)) return [elsewhere(s)];
   const out: (TestResult | null)[] = [
     ...ITEMS.map((item) => headTest(item, raw, s.rendered)),
     wordsTest(raw, s.rendered),

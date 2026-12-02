@@ -8,6 +8,21 @@ import { rawRenderedChecks } from './raw-rendered';
 import { blankSnapshot, byId } from '../test-snapshot';
 
 describe('rawRenderedChecks', () => {
+  test('a fetch sent to another page (a login page) is not compared', () => {
+    const s = blankSnapshot();
+    s.raw.redirected = true;
+    s.raw.finalUrl = new URL('/login?next=%2F', s.url).href;
+    const results = rawRenderedChecks(s);
+    expect(results.map((r) => [r.id, r.status])).toEqual([['raw-rendered.unavailable', 'info']]);
+  });
+
+  test('a redirect that only adds a trailing slash is still compared', () => {
+    const s = blankSnapshot();
+    s.raw.redirected = true;
+    s.raw.finalUrl = s.url.endsWith('/') ? s.url : `${s.url}/`;
+    expect(rawRenderedChecks(s).length).toBeGreaterThan(1);
+  });
+
   test('identical documents pass', () => {
     const results = rawRenderedChecks(blankSnapshot());
     expect(results.every((r) => r.status === 'pass' || r.status === 'info')).toBe(true);

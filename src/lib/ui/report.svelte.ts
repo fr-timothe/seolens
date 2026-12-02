@@ -5,7 +5,7 @@
 //          actions that reach the page or other sites.
 // Exports: ReportState, RequestOrigins
 // Depends: wxt/browser, storage, messaging/api, remote, ui/results,
-//          ui/merge, ui/env
+//          ui/merge, ui/env, origin-pattern
 // ==============================================================
 import { browser } from 'wxt/browser';
 import { analyse, highlight, measurePerf } from '../messaging/api';
@@ -14,6 +14,7 @@ import type { PageSnapshot, PerfFacts, StoredReport } from '../model/snapshot';
 import type { HighlightTarget, TestAction, TestResult } from '../model/types';
 import { checkHreflangAlternates, checkLinkStatus } from '../remote';
 import { loadReport, onReportChange, saveReport } from '../storage';
+import { originPattern } from '../origin-pattern';
 import { isPreview } from './env';
 import { alternatesToCheck, externalUrlsToCheck, mergeExternalStatus, mergeHreflang } from './merge';
 import { computeResults, previewReport } from './results';
@@ -101,7 +102,7 @@ export class ReportState {
   allowOnSite(): void {
     if (this.preview || !this.report) return;
     // Firefox only shows the prompt when the request is made before any await in the click handler.
-    const asked = browser.permissions.request({ origins: [`${this.report.snapshot.origin}/*`] });
+    const asked = browser.permissions.request({ origins: [originPattern(this.report.snapshot.url)] });
     asked.then((granted) => granted && this.analyseAgain()).catch((e: unknown) => (this.failure = failed(e)));
   }
 
@@ -132,10 +133,14 @@ export class ReportState {
     const tabId = this.tabId;
     if (this.preview || tabId === null) return () => {};
     const read = (): void => {
-      if (this.tabClosed) return;
+      // After a navigation the tab shows another page: its numbers do not belong in this report.
+      if (this.tabClosed || this.report?.stale) {
+        this.livePerf = null;
+        return;
+      }
       measurePerf(tabId)
         .then((response) => {
-          if (response.ok) this.livePerf = response.perf;
+          if (response.ok && !this.report?.stale) this.livePerf = response.perf;
         })
         .catch(() => {});
     };
@@ -149,7 +154,8 @@ export class ReportState {
     if (!this.report) return;
     const report = { ...this.report, skipped: [...new Set([...(this.report.skipped ?? []), testId])] };
     this.report = report;
-    if (!this.preview) saveReport(report).catch((error: unknown) => (this.failure = failed(error)));
+    // Once the page's tab is closed its stored report is gone: saving would bring it back for nothing.
+    if (!this.preview && !this.tabClosed) saveReport(report).catch((error: unknown) => (this.failure = failed(error)));
   }
 
   /**
@@ -168,7 +174,7 @@ export class ReportState {
         if (!this.report) return;
         const report = { ...this.report, snapshot: merge(this.report.snapshot) };
         this.report = report;
-        await saveReport(report);
+        if (!this.tabClosed) await saveReport(report);
       })
       .catch((error: unknown) => (this.failure = failed(error)))
       .finally(() => (this.checking = null));

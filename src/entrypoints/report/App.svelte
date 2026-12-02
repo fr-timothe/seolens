@@ -82,7 +82,8 @@
     {:else if router.route.page === 'audit'}
       <Audit />
     {:else if router.route.page === 'section'}
-      {#key router.route.section}
+      <!-- Keyed on the link and test too, so a new ?link= or ?test= on the same section selects and scrolls again. -->
+      {#key `${router.route.section}|${router.route.link ?? ''}|${router.route.test ?? ''}`}
         <SectionPage section={router.route.section} link={router.route.link} test={router.route.test} />
       {/key}
     {:else if router.route.page === 'serp'}

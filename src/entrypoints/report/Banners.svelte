@@ -17,9 +17,14 @@
 
 {#if failure && failure.code === 'no-access'}
   <Banner tone="warn" icon="lock" title="SEOLens can't read this page right now" role="alert">
-    Click the SEOLens icon on the page, or press Alt+Shift+S. Or let SEOLens read this site each time you ask.
+    {#if ctx.report && !ctx.report.stale}
+      Click the SEOLens icon on the page, or press Alt+Shift+S. Or let SEOLens read this site each time you ask.
+    {:else}
+      The tab may show another site now. Click the SEOLens icon on that page, or press Alt+Shift+S.
+    {/if}
     {#snippet actions()}
-      {#if ctx.report}
+      <!-- A stale report's site may not be the one the tab shows now: allowing it would not help. -->
+      {#if ctx.report && !ctx.report.stale}
         <Button label="Allow on this site" kind="primary" small onclick={() => ctx.allowOnSite()} />
       {/if}
       <Button label="Dismiss" kind="ghost" small onclick={() => (ctx.failure = null)} />

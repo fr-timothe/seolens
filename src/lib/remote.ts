@@ -5,21 +5,19 @@
 //          omit credentials, so they see what a crawler sees. The collector
 //          runs the same checks on the page's own origin.
 // Exports: originPattern, checkHreflangAlternates, checkLinkStatus
-// Depends: model/snapshot, collect/net, collect/hreflang
+// Depends: origin-pattern, model/snapshot, collect/net, collect/hreflang
 // ==============================================================
 import { linksBackTo } from './collect/hreflang';
 import { errorText, failedFetch, fetchOmit, looksLikeHtml, mapLimit, readCapped } from './collect/net';
 import type { HreflangCheck, HreflangFact, LinkStatus } from './model/snapshot';
+
+export { originPattern } from './origin-pattern';
 
 /** Requests run at the same time. */
 const PARALLEL = 6;
 /** HTML read from an alternate to find its hreflang tags. */
 const MAX_ALTERNATE_HTML = 2 * 1024 * 1024;
 
-/** The match pattern permissions.request takes for a URL's origin: "https://de.example/*". */
-export function originPattern(url: string): string {
-  return `${new URL(url).origin}/*`;
-}
 
 async function checkAlternate(href: string, pageUrl: string): Promise<HreflangCheck> {
   try {
