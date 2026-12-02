@@ -42,6 +42,12 @@ Implementation notes:
 - The main shortcut is `_execute_action`, so it does exactly what the icon does.
 - Context menu items always open the full report. Opening a popup from code
   (`action.openPopup()`) differs between browsers and versions; a new tab does not.
+- A call that opens no popup (the toolbar in "Full report" mode, a shortcut, a
+  menu item) can fail where no one sees it. Then the toolbar icon of that tab
+  shows a red "!" badge (`action.setBadgeText` with a `tabId`) and its tooltip
+  says why, for example "SEOLens can't read this page: browsers don't let
+  extensions read their own pages." The next successful analysis of that tab,
+  or a new page load in it, clears both.
 - Chrome allows at most four suggested shortcuts per extension. SEOLens
   suggests one and leaves the other two unbound.
 - `Alt+Shift+S` is a proposal: check it against browser and OS shortcuts on
@@ -201,6 +207,19 @@ directly in its click handler (Firefox requires user input for
 listed in Settings with a "Remove" button (`permissions.remove`). SEOLens never
 asks for all sites in one go.
 
+The collector's own requests never leave the page's origin. They use
+`fetch` with `mode: "same-origin"`: at a redirect to another origin, the
+browser stops with a network error before it sends that request. SEOLens then
+asks the page's origin again with `redirect: "manual"` and reports "Redirected
+to another origin". An internal link that redirects to another site counts as
+a redirect, not a broken link. In version 0.1, a `robots.txt` on another host
+shows "robots.txt not checked" with that reason; its permission card is still
+to build. Hreflang alternates and external links have their cards.
+
+The collector's requests also have a time budget: none starts more than 15 s
+after the call. Link checks it did not start count as "not checked", so a slow
+site cannot keep the quick view on "Analysing the page" for minutes.
+
 ## 4. From a call to a result
 
 ```mermaid
@@ -260,7 +279,11 @@ sequenceDiagram
 
 `storage.session` is cleared when the browser restarts and holds about 10 MB in
 Chrome. Snapshots keep derived facts (counts, lists, short excerpts), not whole
-documents.
+documents, and they are capped: 5,000 links and 2.5 million characters of
+links in all, hrefs cut at 2,048 characters (a cut href is never fetched),
+1,000 headings, and 50 JSON-LD blocks, each kept only under 100 kB. When a
+report still does not fit, SEOLens removes other tabs' stale reports first,
+then the oldest ones, and saves again once.
 
 ## 5. Chrome and Firefox differences that matter
 
@@ -342,6 +365,32 @@ interface ProviderPlugin {
 6. The analysis finishing when the popup closes before the snapshot arrives
    (the background does the work), and `tabs.onUpdated` reporting `status`
    without the `tabs` permission in both browsers.
+
+Results from the first build (version 0.1, 2026-12-02), driven over the
+DevTools protocol in Chromium 151 and WebDriver BiDi in Firefox 158:
+
+- Point 1: in Chromium, with the grant from a toolbar click, the report tab
+  ran `executeScript` on the page's tab while it was the active tab: link
+  highlighting, and the live Core Web Vitals every 2 s. Firefox was tested with
+  a test copy that declares `host_permissions`, because BiDi cannot click the
+  toolbar button; the `activeTab` path in Firefox is still to check by hand.
+- Point 4: the isolated world is not used for metrics; `perf.js` runs with
+  `world: "MAIN"` and returned LCP, CLS and TTFB in both browsers (Firefox has
+  no CLS).
+- Point 6: in Chromium, `tabs.onUpdated` reported `status: "loading"` without
+  the `tabs` permission (the report showed "This page has changed"), and
+  `tabs.onRemoved` dropped the stored report.
+- Points 2, 3 and 5, and the popup closing early, are not checked yet.
+  For point 3, same-origin content-script fetches worked in Firefox 158 on a
+  local site without a CSP.
+- Restricted pages (`chrome://version`) show the quick view's explanation, and
+  the "Full report" toolbar setting opens the report without the popup. A
+  "Full report" click on a restricted page set the "!" badge and its tooltip
+  on that tab only.
+- Redirects to another origin, on a local two-site fixture: the `robots.txt`
+  of site A redirected to site B, and so did an internal link. In both
+  browsers, site B logged no request, and the report showed "Redirected to
+  another origin". Before the fix, Chromium sent both requests to site B.
 
 Sources for the reported behaviours:
 [action API](https://developer.chrome.com/docs/extensions/reference/api/action),

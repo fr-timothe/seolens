@@ -1,0 +1,118 @@
+/* ==============================================================
+   Name:    styles/theme
+   Goal:    The fonts and every colour token of SEOLens, in light and
+            dark (design/src/fc.py, THEME). The theme follows the
+            system unless <html data-theme="light|dark"> forces one.
+   Exports: --font-ui, --font-mono, the colour tokens (--canvas ... --info-bg),
+            the link highlighter colours (--rel-*)
+   ============================================================== */
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/AtkinsonHyperlegibleNext-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/AtkinsonHyperlegibleNext-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/AtkinsonHyperlegibleNext-Bold.ttf') format('truetype');
+  font-weight: 700 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  src: url('/fonts/AtkinsonHyperlegibleMono.ttf') format('truetype');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-ui: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+
+  /* Highlighter colours drawn on the page for link types: not themed. */
+  --rel-nofollow: #ff9acb;
+  --rel-sponsored: #ffb862;
+  --rel-ugc: #8ee6ae;
+  --rel-follow: #4c6fff;
+
+  color-scheme: light;
+  --canvas: #f5f6fa;
+  --surface: #ffffff;
+  --sunken: #eceef5;
+  --ink: #1a2550;
+  --ink-2: #44507a;
+  --ink-3: #5f6a90;
+  --line: #dce0eb;
+  --marker: #ffe14d;
+  --marker-soft: #fff4b8;
+  --marker-ink: #1a2550;
+  --pass: #17734a;
+  --pass-bg: #e3f4ea;
+  --warn: #8f5400;
+  --warn-bg: #fdf0d9;
+  --fail: #b8322a;
+  --fail-bg: #fceae7;
+  --info: #2f4fb0;
+  --info-bg: #eaeefb;
+}
+
+/* The dark tokens, once for the system preference and once for the forced theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --canvas: #111936;
+    --surface: #19224a;
+    --sunken: #0c1230;
+    --ink: #edf0fa;
+    --ink-2: #bac2de;
+    --ink-3: #939dc2;
+    --line: #2b3663;
+    --marker: #ffe14d;
+    --marker-soft: #38331a;
+    --marker-ink: #1a2550;
+    --pass: #5ed69a;
+    --pass-bg: #173b37;
+    --warn: #f4b64a;
+    --warn-bg: #3e321c;
+    --fail: #ff8a7e;
+    --fail-bg: #432232;
+    --info: #93a9ff;
+    --info-bg: #233063;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #111936;
+  --surface: #19224a;
+  --sunken: #0c1230;
+  --ink: #edf0fa;
+  --ink-2: #bac2de;
+  --ink-3: #939dc2;
+  --line: #2b3663;
+  --marker: #ffe14d;
+  --marker-soft: #38331a;
+  --marker-ink: #1a2550;
+  --pass: #5ed69a;
+  --pass-bg: #173b37;
+  --warn: #f4b64a;
+  --warn-bg: #3e321c;
+  --fail: #ff8a7e;
+  --fail-bg: #432232;
+  --info: #93a9ff;
+  --info-bg: #233063;
+}
