@@ -39,7 +39,7 @@ export class ReportState {
   /** The last failure of an action on the page, shown as a banner. */
   failure = $state.raw<Failure | null>(null);
 
-  results: TestResult[] = $derived(this.report ? computeResults(this.report, this.preview) : []);
+  results: TestResult[] = $derived(this.report ? computeResults(this.report) : []);
 
   constructor(search: string = location.search) {
     const tab = Number(new URLSearchParams(search).get('tab'));
