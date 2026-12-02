@@ -20,65 +20,103 @@ be confirmed in the first build spike (see the last section).
 
 | Entry point | What the user does | What opens | What runs |
 |---|---|---|---|
-| Toolbar icon | Clicks the SEOLens icon | The side panel, on the summary | A full analysis of the current tab |
+| Toolbar icon | Clicks the SEOLens icon | The quick view popup (default), or the full report tab (setting) | A full analysis of the current tab |
 | Keyboard shortcut | Presses `Alt+Shift+S` (proposed default) | Same as the icon | Same as the icon |
-| Context menu, on the page | Right-click, "Inspect this page with SEOLens" | Same as the icon | Same as the icon |
-| Context menu, on a link | Right-click a link, "Inspect this link" | The Links view, scrolled to that link | A full analysis, then the link is selected |
-| Context menu, on selected text | "Check readability of the selection" | The Page quality view | Readability of the selected text only, read from the menu event (no injection) |
-| Second shortcut (no default key) | Set by the user | Nothing new | Toggles link highlighting on the page |
-| Buttons inside the panel | "Analyse again", "Show on page" | Stays in the panel | Works while the tab's temporary grant is valid (see section 3) |
+| Context menu, on the page | Right-click, "Inspect this page with SEOLens" | The full report tab, on the Overview | A full analysis |
+| Context menu, on a link | Right-click a link, "Inspect this link" | The full report tab, Links page, scrolled to that link | A full analysis, then the link is selected |
+| Context menu, on selected text | "Check readability of the selection" | The full report tab, Page quality page | Readability of the selected text only, read from the menu event (no injection) |
+| Two more shortcuts (no default key) | Set by the user | The full report tab; or nothing new | "Open full report"; "Toggle link highlighting" on the page |
+| Buttons in the quick view | "Open full report", "Highlight links", "Export" | The report tab; the page with its links marked; a file | Uses the grant from the icon click |
+| Buttons in the report tab | "Analyse again", "Show on page", "Highlight on page", "Go to the page" | Stays in the report, or switches to the page tab | Works while the tab's temporary grant is valid (see section 3) |
 
 Implementation notes:
 
-- The action has no `default_popup`. `action.onClicked` fires, and its handler
-  calls `sidePanel.open()` (Chrome) or `sidebarAction.open()` (Firefox) as its
-  very first statement, before any `await`. Both browsers refuse to open the
-  panel outside a user gesture, and Firefox loses the gesture after the first
-  `await`.
-- `commands.onCommand` and `contextMenus.onClicked` follow the same pattern:
-  open the panel first, then start the analysis.
+- The action declares `default_popup`. Opening the popup counts as invoking the
+  extension, so `activeTab` is granted for the tab in view. The popup gets that
+  tab with `tabs.query({ active: true, currentWindow: true })` and asks the
+  background to analyse it. The background does the work, so it finishes even if
+  the popup closes early.
+- With the setting "Toolbar icon: Full report", SEOLens calls
+  `action.setPopup({ popup: "" })`. The click then fires `action.onClicked`, and
+  the background analyses the tab and opens the report tab.
+- The main shortcut is `_execute_action`, so it does exactly what the icon does.
+- Context menu items always open the full report. Opening a popup from code
+  (`action.openPopup()`) differs between browsers and versions; a new tab does not.
 - Chrome allows at most four suggested shortcuts per extension. SEOLens
-  suggests one and leaves the highlighting toggle unbound.
+  suggests one and leaves the other two unbound.
 - `Alt+Shift+S` is a proposal: check it against browser and OS shortcuts on
   Windows, macOS and Linux before release.
 
 ## 2. Where results live
 
-| | Popup | Side panel | In-page overlay |
-|---|---|---|---|
-| Stays open while the user clicks the page | No, it closes | Yes | Yes |
-| Room for detail views | Up to 800 x 600 | Full height, resizable width | Competes with the page |
-| Touches the page being analysed | No | No | Yes: adds DOM, CSS and layout work |
-| Works with the page's CSS and CSP | Not concerned | Not concerned | Must be isolated |
-| Survives switching tabs | No | Yes, follows the active tab | Per tab |
+| | Popup | Side panel | Tab (extension page) | In-page overlay |
+|---|---|---|---|---|
+| Stays open while the user clicks the page | No, it closes | Yes | Yes, in its own tab | Yes |
+| Room for detail views | Up to 800 x 600 | Full height, narrow by default | The whole window | Competes with the page |
+| Touches the page being analysed | No | No | No | Yes: adds DOM, CSS and layout work |
+| Works with the page's CSS and CSP | Not concerned | Not concerned | Not concerned | Must be isolated |
+| Page and results side by side | No | Yes | No, unless the user moves the tab to its own window | Yes |
+| Several pages at once | No | One panel, follows the active tab | One report tab per analysed tab | Per tab |
 
-**Recommendation: the side panel** (Chrome `side_panel`, Firefox
-`sidebar_action`), opened by every entry point.
+**Recommendation: a quick view popup and a full report tab**, the structure
+SEOquake users know: a summary under the icon, then "Open full report" for a
+dashboard in its own tab.
 
-- **INP needs the user to interact with the page** while the panel shows the
-  live value. A popup closes on the first click, so it cannot measure INP.
-- **Link highlighting and "show on page" need the page and the results side by
-  side.** The user scrolls the page, picks a link in the list, sees it marked.
-- **An overlay would change what it measures.** Injected UI adds layout shifts,
-  DOM nodes and text to the page that the checks then read.
-- **One panel, many tabs.** The panel follows the active tab and shows its
-  result, or an idle state if that tab was never analysed.
+- **The quick view answers "is this page OK?"** in 360 px: the counts to fix, to
+  check and passed, the problems to fix first, and three buttons. It reads the
+  same result as the report, so the numbers always match.
+- **The report has room for real work.** A sidebar of checks grouped as Search
+  signals, Page quality and Tools; tables of links, headings and JSON-LD at full
+  width; raw HTML next to the rendered DOM. A side panel squeezes all of that.
+- **The page stays untouched.** The report is an extension page, not UI injected
+  into the site, so it cannot add the layout shifts, nodes or text that the
+  checks then read.
+- **Reports are easy to keep apart.** Each report tab is titled
+  "SEOLens report: <page title>" and opens next to its page. Comparing two pages
+  is switching between two tabs.
 
-No popup is shipped. The panel is global (one per window in both browsers) and
-reads the result of the tab in view.
+The cost is that the page and the report are not side by side. Two answers:
+
+- **"Highlight links" and "Show on page"** switch to the page tab, draw the
+  marks there and show a banner with "Back to the report".
+- **Live Core Web Vitals** keep a connection to the page while the report's
+  Core Web Vitals page is open. The user interacts with the page in its tab, and
+  INP is waiting in the report when they come back. A popup cannot do this: it
+  closes on the first click in the page.
+
+No side panel is shipped in v1. It can come back later as an option if users
+ask to see the page and the report together.
+
+### The report tab
+
+- Opened with `tabs.create({ url: "report.html?tab=<id>", index, openerTabId })`,
+  next to the page or at the end (setting "Full report tab").
+- One report per analysed tab: `storage.session` maps `report:<tab id>` to the
+  report's tab id, and "Open full report" focuses the existing report instead of
+  opening a second one.
+- The tab id in the URL lets the report survive a reload: it reads the result
+  from `storage.session`, key `tab:<id>`.
+- When the page navigates (`tabs.onUpdated`, `status: "loading"`), the report
+  keeps showing its result with a banner: "This page has changed since the
+  report." Analysing again needs a new call on the page (icon, shortcut or menu)
+  unless the user allowed that site (section 3). "Go to the page" switches to it.
+- When the page tab closes, the open report keeps its result in memory and can
+  still export it. "Analyse again" is disabled.
 
 **The in-page layer** exists only for things that must sit on the page: link
 highlighting, contrast failures and heading outlines ("Show on page"). Rules:
 
-- Injected only after a click in the panel, removed on `Esc`, on the panel's
-  toggle, when the panel closes or when the tab navigates.
+- Injected only after a click in the quick view or the report, removed on `Esc`,
+  on the toggle, when its report closes or when the tab navigates.
 - One host element with a closed Shadow DOM, `position: fixed`,
   `pointer-events: none`, so the page's CSS cannot reach it and clicks go
   through.
 - Marks are boxes drawn from `getBoundingClientRect()`, redrawn on scroll and
   resize. Page elements are never wrapped or restyled, so the page layout does
   not move.
-- A small banner at the top of the page says what is shown and how to stop it.
+- A small banner at the top of the page says what is shown, how to stop it
+  (`Esc`) and offers "Back to the report". The banner takes clicks; the marks do
+  not.
 
 ## 3. Permissions
 
@@ -90,12 +128,20 @@ highlighting, contrast failures and heading outlines ("Show on page"). Rules:
 | `scripting` | Injects the collectors into that tab on demand | None on its own |
 | `storage` | Per-tab results (`storage.session`) and settings (`storage.sync`) | None |
 | `contextMenus` | The three right-click items | None |
-| `sidePanel` | Chrome only; Firefox uses the `sidebar_action` key | None |
 | `optional_host_permissions: ["https://*/*", "http://*/*"]` | Declared, never granted at install; requested one origin at a time | None at install |
 
 No `host_permissions`, no `<all_urls>`, no `tabs`, no `webRequest`, no
 `downloads`, no `clipboardWrite`. Expected result: the install dialog shows no
 warning (*verify* on a packed build in both browsers).
+
+The `tabs` permission is not needed for the report tab. `tabs.create`,
+`tabs.update`, `tabs.query`, `tabs.onUpdated` and `tabs.onRemoved` work without
+it; it only exposes the URL and title of every tab, which SEOLens does not read.
+The URL and title of the analysed tab come with the `activeTab` grant.
+
+Other manifest keys: `action.default_popup` (the quick view), the report page
+`report.html` (a WXT unlisted page, not web accessible), and `commands` with
+`_execute_action` and two unbound commands.
 
 ### What the temporary grant covers
 
@@ -112,17 +158,22 @@ gets, not the logged-in version. *Verify* in Firefox that content-script fetches
 to the page origin pass with only `activeTab` and are not blocked by the page's
 CSP `connect-src`.
 
-**Side panel buttons do not grant `activeTab`** in Chrome, according to
-developer reports (Chrome 118, *verify* on the current version). Firefox lists
-the browser action, menus and shortcuts as user actions, not clicks in the
-sidebar. Consequences:
+**Clicks inside the popup or the report tab do not grant `activeTab`.** Only
+the icon, a shortcut or a menu item does: Firefox lists these as user actions,
+and Chrome does the same. The grant belongs to the page's tab and, in Chrome,
+lasts until that tab navigates or closes, even while the user is on the report
+tab (*verify* in Firefox). Consequences:
 
-- "Analyse again" in the panel works on the same tab while the grant from the
-  last icon click, shortcut or menu item is still valid.
-- After the tab navigates or the user switches to another tab, the panel shows
-  an idle state: "Press `Alt+Shift+S` or click the SEOLens icon".
-- The idle state offers "Allow on this site": an optional host permission for
-  that one origin, after which the panel's own button can analyse it.
+- The report uses the grant from the call that opened it. "Analyse again",
+  "Show on page" and live Core Web Vitals call `scripting.executeScript` on the
+  page's tab id while that grant is valid.
+- After the page navigates, the report shows the "page has changed" banner and
+  asks for a new call: "Click the SEOLens icon on the page, or press
+  `Alt+Shift+S`".
+- The banner offers "Allow on this site": an optional host permission for that
+  one origin, after which the report's own buttons can analyse it again.
+- If the spike shows that Firefox drops the grant while the page's tab is in
+  the background, the report asks for a new call before each action on the page.
 
 ### When a check needs more
 
@@ -134,7 +185,7 @@ Some checks need another origin:
 - "Check status codes" on external links;
 - the automatic SERP overlay (section 6) and provider plugins (section 7).
 
-The check does not fail silently. It shows a card in its own view:
+The check does not fail silently. It shows a card on its own report page:
 
 > To check that de.brewlab.example links back to this page, SEOLens needs to
 > read that site. Your browser will ask you. You can remove this access in
@@ -153,48 +204,55 @@ asks for all sites in one go.
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant B as Browser
+    participant Q as Quick view (popup)
     participant BG as Background
-    participant P as Side panel
-    participant T as Tab (collector)
+    participant T as Page tab (collector)
     participant S as storage.session
+    participant R as Report tab
 
-    U->>B: Icon, shortcut or menu item
-    B->>BG: onClicked / onCommand (activeTab granted)
-    BG->>P: sidePanel.open() first, in the gesture
+    U->>Q: Clicks the icon or presses Alt+Shift+S (activeTab granted)
+    Q->>BG: analyse(tab 42)
     BG->>T: scripting.executeScript(collect)
     T->>T: Read DOM, meta, links, JSON-LD, headings
     T->>T: Same-origin fetch: raw HTML, robots.txt, llms.txt
     T->>T: PerformanceObserver (buffered LCP, CLS)
     T-->>BG: PageSnapshot
     BG->>S: tab:42 = snapshot + url + time
-    S-->>P: storage.onChanged
-    P->>P: Run every check on the snapshot
-    P-->>U: Summary, scores per category
-    U->>P: Opens Core Web Vitals
-    P->>T: Keep observing (port), INP after interactions
-    T-->>P: Live LCP, CLS, INP updates
+    S-->>Q: storage.onChanged
+    Q-->>U: Counts and "Fix first"
+    U->>Q: Open full report
+    Q->>BG: openReport(tab 42)
+    BG->>R: tabs.create(report.html?tab=42), next to the page
+    R->>S: Read tab:42
+    R->>R: Run every check on the snapshot
+    R-->>U: Overview, scores per category
+    U->>R: Opens Core Web Vitals
+    R->>T: Keep observing (port), INP after interactions
+    T-->>R: Live LCP, CLS, INP updates
 ```
 
-- **Collect in the page, analyse in the panel.** The injected code only reads
-  and returns plain data. The checks are pure functions over that snapshot, run
-  in the panel, one module per check. They can be tested without a browser.
+- **Collect in the page, analyse where it is shown.** The injected code only
+  reads and returns plain data. The checks are pure functions over that
+  snapshot, one module per check, run by the quick view and by the report. They
+  can be tested without a browser.
 - **The background keeps no state.** A Chrome service worker or a Firefox event
-  page can stop at any time. It routes gestures and writes snapshots.
-- **Live Core Web Vitals** use a second, small collector that stays in the tab
-  only while the Core Web Vitals view is open, connected by a
-  `runtime.connect` port. It stops when the port closes or the tab navigates.
+  page can stop at any time. It routes calls, injects the collector, writes
+  snapshots and opens report tabs.
+- **Live Core Web Vitals** use a second, small collector that stays in the page
+  only while the report's Core Web Vitals page is open, connected by a
+  `runtime.connect` port. It stops when the port closes or the page navigates.
   LCP and CLS come from buffered entries, so a late call still sees them. INP
-  needs interactions after the call, and the view says so.
+  needs interactions after the call, in the page's tab, and the report says so.
 
 ### What is kept, and for how long
 
 | Data | Where | Lifetime |
 |---|---|---|
-| Snapshot and results of a tab | `storage.session`, key `tab:<id>` | Until the tab navigates (marked stale, then replaced by the next analysis) or closes (`tabs.onRemoved` deletes it) |
-| Raw HTML of the page | Panel memory only | While the view that needs it is open |
+| Snapshot and results of a tab | `storage.session`, key `tab:<id>` | Until the tab navigates (marked stale, then replaced by the next analysis) or closes (`tabs.onRemoved` deletes it; an open report keeps its copy in memory) |
+| Which report shows which tab | `storage.session`, key `report:<id>` | Until the page tab or its report closes |
+| Raw HTML of the page | Report tab memory only | While the report page that needs it is open |
 | `robots.txt`, `llms.txt`, `llms-full.txt` per origin | `storage.session`, key `origin:<origin>` | 15 minutes; "Analyse again" bypasses it |
-| Cross-origin hreflang responses | Panel memory | One analysis |
+| Cross-origin hreflang responses | Report tab memory | One analysis |
 | Settings | `storage.sync` | Until changed |
 | Granted origins | The browser (`permissions.getAll()`) | Until removed; not copied by SEOLens |
 
@@ -206,16 +264,20 @@ documents.
 
 | Topic | Chrome | Firefox | SEOLens |
 |---|---|---|---|
-| Panel | `side_panel` key, `sidePanel.open()` (Chrome 116+) | `sidebar_action` key, `sidebarAction.open()` | WXT's `sidepanel` entrypoint writes both keys; `open()` is the first call in each handler |
-| Panel scope | Per tab or global | One per window | Global, follows the active tab |
+| Popup | `action.default_popup`, at most 800 x 600 | `action.default_popup` (Manifest V3) | WXT's `popup` entrypoint; 360 px wide, height follows the content |
+| Icon without popup | `action.setPopup({ popup: "" })`, then `action.onClicked` | Same | Setting "Toolbar icon: Full report" |
+| Opening the popup from code | `action.openPopup()`, recent versions | `action.openPopup()`, needs user input | Not used: menu items open the report tab |
+| Report tab | `tabs.create` with `index` and `openerTabId` | Same | WXT unlisted page `report.html`; no `tabs` permission |
 | Background | Service worker | Event page (`background.scripts`) | No state in the background |
 | Changing the shortcut | Only at `chrome://extensions/shortcuts` | `commands.update()` from the extension | Settings: a button that opens Chrome's page; an inline editor in Firefox |
 | Optional host permissions | Supported | `optional_host_permissions` since Firefox 128 | Minimum Firefox 128 |
 | Core Web Vitals | LCP, CLS, INP | LCP and INP (`interactionId` since Firefox 144); no Layout Instability API, so no CLS | Firefox shows "CLS is not available in this browser" |
 | Context menus | `contextMenus` | `menus` (`contextMenus` alias) | WXT's `browser` namespace |
-| User-gesture APIs | `sidePanel.open()` needs a gesture | `sidebarAction.open()` and `permissions.request()` need user input, lost after an `await` | Call them synchronously in handlers |
+| User-gesture APIs | `permissions.request()` needs a gesture | `permissions.request()` and `action.openPopup()` need user input, lost after an `await` | Call them synchronously in click handlers |
 
-Minimum versions: Chrome 116, Firefox 128.
+Minimum versions: Chrome 116 and Firefox 128 (`optional_host_permissions`).
+Chrome 116 is a recent, widely deployed baseline; the spike checks that no
+API above needs a newer one.
 
 ## 6. Optional SERP overlay
 
@@ -225,8 +287,9 @@ by default.
 - **Off by default.** Settings, "Annotate search results", off.
 - **When turned on, mode 1 (default): on call.** On a results page, the icon or
   shortcut adds a small line under each result: position, title width in pixels
-  against the limit, description length, URL depth. The panel lists the same
-  data as a table. `activeTab` is enough: no new permission.
+  against the limit, description length, URL depth. The quick view and the
+  report list the same data as a table. `activeTab` is enough: no new
+  permission.
 - **Mode 2, opt-in: automatic.** The user picks the engines (Google, Bing,
   DuckDuckGo) and their country domains. SEOLens requests those origins only,
   then registers a content script for the results URLs with
@@ -235,14 +298,14 @@ by default.
 - **Local data only.** No fetch of the result pages, no third-party metric.
   Provider plugins may add columns later, under their own opt-in.
 - **Fragile by nature.** Results page markup changes often. Each engine gets one
-  small parser module; when it fails, the overlay stays hidden and the panel
+  small parser module; when it fails, the overlay stays hidden and the report
   says "SEOLens could not read this results page".
 
 ## 7. Provider plugins, later
 
 Semrush, Ahrefs, Moz and field data (CrUX) are out of v1. The design leaves one
-place for them: a "Third-party metrics" section in Settings and in the summary,
-empty and off until a plugin is enabled.
+place for them: a "Third-party metrics" section in Settings and a line at the
+foot of the report's sidebar, empty and off until a plugin is enabled.
 
 The contract, as a sketch (types only, not code to scaffold now):
 
@@ -266,20 +329,22 @@ interface ProviderPlugin {
 
 ## 8. To verify in the first build spike
 
-1. `activeTab` and clicks inside the side panel, Chrome and Firefox current
-   versions.
+1. The report tab calling `scripting.executeScript` on the page's tab with the
+   grant from the icon, while the report tab is the active one, in Chrome and
+   Firefox current versions.
 2. How long the `activeTab` grant lasts after a same-origin navigation.
 3. Firefox content-script fetches to the page origin under a strict page CSP.
 4. Whether PerformanceObserver in the isolated world sees the page's entries,
    or the CWV collector needs `world: "MAIN"` (Chrome 102+, Firefox 128+).
 5. No install warning for the manifest above, on packed builds.
-6. Gesture survival from `contextMenus.onClicked` to `sidePanel.open()` (one
-   report says it failed and needed a workaround).
+6. The analysis finishing when the popup closes before the snapshot arrives
+   (the background does the work), and `tabs.onUpdated` reporting `status`
+   without the `tabs` permission in both browsers.
 
 Sources for the reported behaviours:
-[sidePanel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel),
-[activeTab and the side panel](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/DET2SXCFnDg),
-[sidePanel.open and context menus](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/d5ky9SiZlqQ),
+[action API](https://developer.chrome.com/docs/extensions/reference/api/action),
+[activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab),
+[tabs API and its permission](https://developer.chrome.com/docs/extensions/reference/api/tabs),
 [Firefox user actions](https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/User_actions),
 [optional_host_permissions in Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/optional_permissions),
 [Firefox 144 ships interactionId](https://blog.mozilla.org/performance/2025/10/15/firefox-144-ships-interactionid-for-inp/),

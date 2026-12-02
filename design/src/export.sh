@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Export every screen of design/seolens.figcraft to design/exports/ at 2x.
+# Export every screen of design/seolens.figcraft to design/exports/.
+# Report pages and browser scenes at 1x (they are 1440 and 1280 px wide), the quick view and the brand sheet at 2x.
 # Run from the repository root. Set FIGCRAFT if figcraft-cli is not on PATH.
 set -eu
 
@@ -8,18 +9,23 @@ FILE=design/seolens.figcraft
 OUT=design/exports
 mkdir -p "$OUT"
 
-export_node() { # node name, file name
-  "$FIGCRAFT" export "$FILE" --node "$1" --out "$OUT/$2.png" --scale 2 >/dev/null
-  echo "$OUT/$2.png"
+slug() { printf '%s' "$1" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/^-//; s/-$//'; }
+
+export_node() { # node name, scale
+  file="$OUT/$(slug "$1").png"
+  "$FIGCRAFT" export "$FILE" --node "$1" --out "$file" --scale "$2" >/dev/null
+  echo "$file"
 }
 
 for mode in Light Dark; do
-  for screen in "Summary" "Idle tab" "Meta and headings" "Raw HTML vs rendered" "Core Web Vitals" \
-    "AI crawlers and llms.txt" "JSON-LD" "hreflang" "SERP preview" "Links" "Page quality" "Settings" \
-    "Export" "Link highlighting"; do
-    slug=$(printf '%s-%s' "$mode" "$screen" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9][^a-z0-9]*/-/g; s/-$//')
-    export_node "$mode / $screen" "$slug"
+  for page in "Overview" "Meta and headings" "Raw HTML vs rendered" "Core Web Vitals" "AI crawlers and llms.txt" \
+    "JSON-LD" "hreflang" "SERP preview" "Links" "Page quality" "Settings" "Export"; do
+    export_node "$mode / $page" 1
   done
+  export_node "$mode / Quick view" 2
 done
-export_node "Light / Summary at 560 px" light-summary-560px
-export_node "Brand" brand
+export_node "Light / Overview at 1024 px" 1
+for scene in "Quick view on the page" "Full report in its own tab" "Link highlighting"; do
+  export_node "$scene" 1
+done
+export_node "Brand" 2

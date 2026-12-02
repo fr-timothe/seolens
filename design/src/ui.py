@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fc import MONO, REL, SITE, UI, add, frame, icon, logo, paint, ref, spacer, text, vector
+from fc import MONO, REL, SITE, UI, frame, icon, text, vector
 
 STATUS_ICON = {"pass": "circle-check", "warn": "triangle-alert", "fail": "octagon-x",
                "info": "info", "lock": "lock"}
@@ -11,8 +11,6 @@ TONES = {"pass": ("pass", "passBg"), "warn": ("warn", "warnBg"), "fail": ("fail"
          "info": ("info", "infoBg"), "neutral": ("ink2", "sunken"), "marker": ("markerInk", "marker"),
          "lock": ("ink2", "sunken")}
 CODE_MARKS = {"marker": "markerSoft", "fail": "failBg", "pass": "passBg", "warn": "warnBg"}
-
-PANEL_MIN_HEIGHT = 760
 
 
 def hstack(parent, name="row", gap=8, pad=0, cross="center", **kw):
@@ -173,54 +171,6 @@ def row_frame(parent, name, first, layout="horizontal", gap=10, pad=None, cross=
                  fill=fill, stroke=None if first else "line", sides=None if first else (1, 0, 0, 0))
 
 
-def panel(parent, name, w=360, h=None):
-    return vstack(parent, name, gap=0, fill="canvas", w=w, h=h, sw="fixed", sv="fixed" if h else "hug",
-                  clip=True, extra=None if h else {"minHeight": PANEL_MIN_HEIGHT})
-
-
-def main_header(p, idle=False):
-    h = hstack(p, "header", gap=4, pad=[10, 8, 10, 14], stroke="line", sides=(0, 0, 1, 0))
-    logo(h, 22)
-    frame(h, "gap", layout=None, w=4, h=1, sw="fixed", sv="fixed")
-    text(h, "seolens", 17, 800, "ink", fill=False, extra={"letterSpacing": -0.2})
-    spacer(h)
-    op = 0.4 if idle else None
-    icon_button(h, "rotate-cw", opacity=op)
-    icon_button(h, "download", opacity=op)
-    icon_button(h, "settings")
-    return h
-
-
-def detail_header(p, title, badge=None):
-    h = hstack(p, "header", gap=6, pad=[10, 14, 10, 6], stroke="line", sides=(0, 0, 1, 0))
-    icon_button(h, "chevron-left", "ink")
-    text(h, title, 16, 700, "ink", max_lines=1)
-    if badge:
-        badge(h)
-    return h
-
-
-def score_badge(status, value):
-    return lambda h: chip(h, value, status, ic=STATUS_ICON[status], weight=700)
-
-
-def lede(p, value):
-    box = vstack(p, "lede", pad=[16, 16, 0, 16])
-    text(box, value, 14, 400, "ink2")
-    return box
-
-
-def section(p, title, note=None, action=None, pad=None):
-    s = vstack(p, f"section/{title}", gap=8, pad=pad or [20, 16, 0, 16])
-    head = hstack(s, "section head", gap=8)
-    text(head, title, 13, 700, "ink2")
-    if action:
-        action(head)
-    if note:
-        text(s, note, 12, 400, "ink3")
-    return s
-
-
 def banner(parent, tone, ic, body, title=None):
     fg, bg = TONES[tone]
     b = hstack(parent, "banner", gap=10, pad=12, fill=bg, radius=10, cross="min")
@@ -236,29 +186,6 @@ def note(parent, value, ic="info"):
     r = hstack(parent, "note", gap=8, cross="min")
     icon(r, ic, 14, "ink3")
     text(r, value, 12, 400, "ink3")
-    return r
-
-
-def footer(p, value="Everything ran in this browser. Nothing was sent.", ic="shield-check"):
-    f = hstack(p, "footer", gap=8, pad=[22, 16, 24, 16], cross="min")
-    icon(f, ic, 14, "ink3")
-    text(f, value, 12, 400, "ink3")
-    return f
-
-
-def kv_row(c, label, value=None, status=None, meta=None, hint=None, first=False, mono=False,
-           max_lines=None, hint_tone=None, fill=None):
-    r = row_frame(c, f"row/{label}", first, layout="vertical", gap=4, fill=fill)
-    top = hstack(r, "top", gap=8)
-    if status:
-        status_icon(top, status, 16)
-    text(top, label, 13, 500, "ink2")
-    if meta:
-        text(top, meta, 12, 400, "ink3", fill=False)
-    if value:
-        text(r, value, 13 if mono else 14, 400, "ink", family=MONO if mono else UI, max_lines=max_lines)
-    if hint:
-        text(r, hint, 12, 500, STATUS_COLOUR.get(hint_tone or status, "ink3") if (hint_tone or status) else "ink3")
     return r
 
 
@@ -303,7 +230,3 @@ def link_mark(parent, label, rel=None, tags=(), selected=False, size=17):
 
 def site_text(parent, value, size=17, weight=400, colour="#3A3330", fill=False, lh=None):
     return text(parent, value, size, weight, colour, family=SITE, fill=fill, line_height=lh or round(size * 1.6))
-
-
-__all__ = [n for n in dir() if not n.startswith("_")] + ["add", "ref", "paint", "logo", "icon", "frame",
-                                                          "text", "spacer", "vector", "UI", "MONO"]

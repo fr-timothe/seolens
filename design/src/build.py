@@ -4,8 +4,9 @@ Usage (from the repo root):
     py -I design/src/build.py design/.build/seolens.json
     figcraft-cli run design/.build/seolens.json --out design/seolens.figcraft
 
-Every screen is drawn once per theme. Colours are variables of the "Theme"
-collection (modes Light and Dark); the dark board only switches the mode.
+The board holds the brand sheet, the quick view popup, three browser scenes and
+every page of the full report, once per theme. Colours are variables of the
+"Theme" collection (modes Light and Dark); the dark blocks only switch the mode.
 """
 
 from __future__ import annotations
@@ -16,15 +17,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `py -I` drops the script folder
 
-from fc import MONO, REL, SITE, THEME, UI, add, frame, icon, logo, set_mode, spacer, steps, text, theme_variables  # noqa: E402
-from screens import HOST, LINKS, SCREENS, URL, links, summary  # noqa: E402
+from dashboard import DASH_W, PAGES, POPUP_W, overview, quick_view, shadow  # noqa: E402
+from fc import MONO, REL, SITE, THEME, add, frame, icon, logo, set_mode, spacer, steps, text, theme_variables  # noqa: E402
+from sample import URL  # noqa: E402
 from ui import hstack, link_mark, site_text, vstack  # noqa: E402
 
-PANEL_W = 360
 GAP = 64
-PER_ROW = 7
+PER_ROW = 3
 BOARD_BG = "#D8DCE6"
-
+WIN_W, WIN_H = 1280, 820
+CHROME_H = 84  # tab strip and toolbar, measured
 
 # --- Brand ----------------------------------------------------------------------------------
 
@@ -77,7 +79,7 @@ def brand(parent):
     type_box = vstack(b, "type", gap=10)
     text(type_box, "Atkinson Hyperlegible Next", 32, 700, "ink")
     text(type_box, "Made for legibility by the Braille Institute. SEOLens grades the readability of pages, "
-                   "so its own text should be easy to read: 11, 12, 13, 14, 16, 18 and 32 px.", 16, 400, "ink2")
+                   "so its own text should be easy to read: 11 to 28 px, body text at 14 and 15 px.", 16, 400, "ink2")
     text(type_box, '<link rel="canonical"> Atkinson Hyperlegible Mono, for code only', 15, 400, "ink",
          family=MONO)
     text(type_box, "The sample website uses Literata, so the page and the extension never look alike.",
@@ -85,20 +87,32 @@ def brand(parent):
     return b
 
 
-# --- Browser composition -----------------------------------------------------------------------
 
-def browser(parent, name):
-    win = vstack(parent, name, w=1280, h=820, sw="fixed", sv="fixed", fill="chromeBg", radius=12, clip=True,
-                 stroke="line")
-    tabs = hstack(win, "tab strip", gap=4, pad=[8, 12, 0, 12], cross="max")
-    tab = hstack(tabs, "tab", gap=8, pad=[9, 12, 9, 12], fill="chromeBar", radius=[10, 10, 0, 0], w=260, sw="fixed")
-    fav = frame(tab, "favicon", layout="horizontal", w=16, h=16, sw="fixed", sv="fixed", radius=8, fill="#3B2416",
+# --- Browser scenes ---------------------------------------------------------------------------
+
+def site_favicon(parent):
+    fav = frame(parent, "favicon", layout="horizontal", w=16, h=16, sw="fixed", sv="fixed", radius=8, fill="#3B2416",
                 main="center", cross="center")
     text(fav, "B", 10, 800, "#FFFFFF", family=SITE, fill=False)
-    text(tab, "Cold brew at home: the 12-hour method", 12, 400, "chromeText", max_lines=1)
-    icon(tab, "x", 14, "chromeText")
-    other = hstack(tabs, "tab", gap=8, pad=[9, 12, 9, 12], w=200, sw="fixed")
-    text(other, "Brewlab tools", 12, 400, "chromeText", max_lines=1)
+
+
+def tab(parent, title, active, fav):
+    t = hstack(parent, "tab, active" if active else "tab", gap=8, pad=[9, 12, 9, 12],
+               fill="chromeBar" if active else None, radius=[10, 10, 0, 0], w=250, sw="fixed")
+    fav(t)
+    text(t, title, 12, 400, "chromeText", max_lines=1)
+    icon(t, "x", 14, "chromeText")
+    return t
+
+
+def browser(parent, name, report_tab=False, active="page", icon_on=False):
+    """A browser window. Returns the window and its content area, below the toolbar."""
+    win = vstack(parent, name, w=WIN_W, h=WIN_H, sw="fixed", sv="fixed", fill="chromeBg", radius=12, clip=True,
+                 stroke="line")
+    tabs = hstack(win, "tab strip", gap=4, pad=[8, 12, 0, 12], cross="max")
+    tab(tabs, "Cold brew at home: the 12-hour method", active == "page", site_favicon)
+    if report_tab:
+        tab(tabs, "SEOLens report: Cold brew at home", active == "report", lambda t: logo(t, 16, "favicon"))
     plus = hstack(tabs, "new tab", w=32, h=36, sw="fixed", sv="fixed", main="center", cross="center")
     icon(plus, "plus", 16, "chromeText")
 
@@ -107,80 +121,109 @@ def browser(parent, name):
         box = hstack(bar, f"nav/{n}", w=30, h=30, sw="fixed", sv="fixed", main="center")
         icon(box, n, 18, "chromeText")
     url = hstack(bar, "address bar", gap=8, pad=[7, 14, 7, 14], fill="chromeBg", radius=999)
-    icon(url, "lock", 14, "chromeText")
-    text(url, URL, 13, 400, "chromeText", max_lines=1)
-    ext = hstack(bar, "SEOLens action, active", w=32, h=30, sw="fixed", sv="fixed", main="center", cross="center",
-                 fill="chromeBg", radius=8)
+    if active == "report":
+        badge = hstack(url, "extension", gap=6, sw="hug")
+        icon(badge, "puzzle", 14, "chromeText")
+        text(badge, "SEOLens", 13, 700, "chromeText", fill=False)
+        frame(url, "divider", layout=None, w=1, h=16, sw="fixed", sv="fixed", fill="line")
+        text(url, "chrome-extension://…/report.html?tab=412", 13, 400, "chromeText", max_lines=1)
+    else:
+        icon(url, "lock", 14, "chromeText")
+        text(url, URL, 13, 400, "chromeText", max_lines=1)
+    ext = hstack(bar, "SEOLens action" + (", open" if icon_on else ""), w=32, h=30, sw="fixed", sv="fixed",
+                 main="center", cross="center", fill="chromeBg" if icon_on else None, radius=8)
     logo(ext, 18, "toolbar logo")
     box = hstack(bar, "menu", w=30, h=30, sw="fixed", sv="fixed", main="center")
     icon(box, "ellipsis", 18, "chromeText")
-
-    content = hstack(win, "content", gap=0, sv="fill", cross="min")
-    page = vstack(content, "page (the website)", gap=0, fill="#FFFFFF", sv="fill", clip=True)
-    sample_page(page)
-    side = vstack(content, "side panel", w=PANEL_W, sw="fixed", sv="fill", stroke="line", sides=(0, 0, 0, 1),
-                  clip=True)
-    links(side, "Links (in browser)", PANEL_W, h=None)
-    return win
+    content = vstack(win, "content", gap=0, sv="fill", clip=True)
+    return win, content
 
 
-def sample_page(page):
+def plain_link(parent, label, rel=None, tags=(), selected=False, size=17):
+    """A link on the sample page with nothing highlighted."""
+    return text(parent, label, size, 400, "#2A3FA0", family=SITE, fill=False, extra={"textDecoration": "underline"})
+
+
+def sample_page(page, marked=True):
+    lk = link_mark if marked else plain_link
     nav = hstack(page, "site nav", gap=24, pad=[18, 56, 18, 56], stroke="#EDE6DF", sides=(0, 0, 1, 0))
     site_text(nav, "Brewlab", 22, 700, "#3B2416")
     spacer(nav)
     for item in ("Guides", "Tools", "Shop"):
-        link_mark(nav, item, "follow", size=15)
+        lk(nav, item, "follow", size=15)
 
     article = vstack(page, "article", gap=14, pad=[40, 96, 40, 96])
     crumbs = hstack(article, "breadcrumb", gap=6, sw="hug")
-    link_mark(crumbs, "Home", "follow", size=14)
+    lk(crumbs, "Home", "follow", size=14)
     site_text(crumbs, "/", 14, colour="#8A7F78")
-    link_mark(crumbs, "Guides", "follow", size=14)
+    lk(crumbs, "Guides", "follow", size=14)
     site_text(crumbs, "/ Cold brew", 14, colour="#8A7F78")
     site_text(article, "Cold brew at home: the 12-hour method", 38, 700, "#2A1A10", fill=True, lh=46)
     site_text(article, "By Sam Rivera, updated 20 Nov 2026", 14, colour="#8A7F78")
     site_text(article, "Cold brew is coffee steeped in cold water for hours instead of brewed hot. It tastes rounder, "
                        "less bitter, and keeps for days in the fridge.", 17, fill=True)
     site_text(article, "What you need", 24, 700, "#2A1A10")
-    items = [("A coarse grind. We use", "this burr grinder", "sponsored", ["sponsored", "nofollow"], True, ""),
-             ("100 g of coffee per litre of water: try the", "cold brew ratio calculator", "follow", [], False, ""),
-             ("A one-litre jar with a lid.", "Buy the 1 L jar", "sponsored", ["sponsored"], False, "")]
-    for before, anchor, rel, tags, selected, after in items:
+    items = [("A coarse grind. We use", "this burr grinder", "sponsored", ["sponsored", "nofollow"], True),
+             ("100 g of coffee per litre of water: try the", "cold brew ratio calculator", "follow", [], False),
+             ("A one-litre jar with a lid.", "Buy the 1 L jar", "sponsored", ["sponsored"], False)]
+    for before, anchor, rel, tags, selected in items:
         li = hstack(article, "list item", gap=6, sw="hug")
         site_text(li, "•  " + before)
-        link_mark(li, anchor, rel, tags, selected)
-        if after:
-            site_text(li, after)
+        lk(li, anchor, rel, tags, selected)
     li = hstack(article, "paragraph with link", gap=6, sw="hug")
     site_text(li, "The ratio follows the brewing guides of the")
-    link_mark(li, "Specialty Coffee Association", "follow")
+    lk(li, "Specialty Coffee Association", "follow")
 
     comments = vstack(article, "comments", gap=8, pad=16, fill="#FAF6F2", radius=10)
     site_text(comments, "Comments (3)", 15, 700, "#2A1A10")
     row = hstack(comments, "comment", gap=6, sw="hug")
     site_text(row, "Marta: I steep mine 14 hours with beans from", 16)
-    link_mark(row, "nicebeans.example", "ugc", ["ugc", "nofollow"], size=16)
+    lk(row, "nicebeans.example", "ugc", ["ugc", "nofollow"], size=16)
 
-    # The in-page layer: a banner that says what is shown and how to stop it.
-    pill = hstack(page, "SEOLens layer banner", gap=8, pad=[8, 14, 8, 12], fill="#1A2550", radius=999, sw="hug",
-                  extra={"absolute": True, "x": 236, "y": 64})
-    logo_box = frame(pill, "badge", layout="horizontal", w=18, h=18, sw="fixed", sv="fixed", radius=9,
-                     fill="#FFE14D", main="center", cross="center")
-    icon(logo_box, "highlighter", 12, "markerInk")
+
+def quick_view_scene(parent):
+    win, content = browser(parent, "Quick view on the page", icon_on=True)
+    page = vstack(content, "page (the website)", gap=0, fill="#FFFFFF", sv="fill", clip=True)
+    sample_page(page, marked=False)
+    # Right-aligned under the toolbar icon, the way browsers anchor extension popups.
+    pop = quick_view(win, "Quick view (in browser)", x=WIN_W - 10 - 30 - 6 - POPUP_W + 4, y=CHROME_H + 2,
+                     extra={"absolute": True})
+    shadow(pop)
+    return win
+
+
+def report_scene(parent):
+    win, content = browser(parent, "Full report in its own tab", report_tab=True, active="report")
+    overview(content, "Overview (in browser)", WIN_W)
+    return win
+
+
+def highlight_scene(parent):
+    win, content = browser(parent, "Link highlighting", report_tab=True, active="page")
+    page = vstack(content, "page (the website)", gap=0, fill="#FFFFFF", sv="fill", clip=True)
+    sample_page(page)
+    # The in-page layer: a banner that says what is shown, how to stop it and how to go back.
+    pill = hstack(page, "SEOLens layer banner", gap=10, pad=[8, 16, 8, 12], fill="#1A2550", radius=999, sw="hug",
+                  x=300, y=64, extra={"absolute": True})
+    badge = frame(pill, "badge", layout="horizontal", w=18, h=18, sw="fixed", sv="fixed", radius=9,
+                  fill="#FFE14D", main="center", cross="center")
+    icon(badge, "highlighter", 12, "markerInk")
     text(pill, "SEOLens is highlighting 64 links. Press Esc to stop.", 13, 500, "#FFFFFF", fill=False)
+    frame(pill, "divider", layout=None, w=1, h=16, sw="fixed", sv="fixed", fill="#44507A")
+    text(pill, "Back to the report", 13, 700, "#FFE14D", fill=False)
+    return win
 
 
 # --- Board ---------------------------------------------------------------------------------------
 
-def screens_block(parent, mode):
+def dashboards_block(parent, mode):
     block = vstack(parent, f"{mode} theme", gap=40, pad=72, fill="#EEF0F5" if mode == "Light" else "#070B1D",
                    radius=28, sw="hug")
-    text(block, f"{mode} theme", 32, 700, "ink", fill=False)
-    width = PER_ROW * PANEL_W + (PER_ROW - 1) * GAP
-    grid = hstack(block, "screens", gap=GAP, cross="min", wrap=True, w=width, sw="fixed",
-                  extra={"crossGap": GAP})
-    for title, fn in SCREENS:
-        fn(grid, f"{mode} / {title}", PANEL_W)
+    text(block, f"{mode} theme, full report at {DASH_W} px", 32, 700, "ink", fill=False)
+    width = PER_ROW * DASH_W + (PER_ROW - 1) * GAP
+    grid = hstack(block, "pages", gap=GAP, cross="min", wrap=True, w=width, sw="fixed", extra={"crossGap": GAP})
+    for title, fn in PAGES:
+        fn(grid, f"{mode} / {title}")
     if mode == "Dark":
         set_mode(block, "Dark")
     return block
@@ -191,26 +234,32 @@ def build() -> list[dict]:
     add("page.rename", {"name": "SEOLens"})
     board = vstack(None, "SEOLens board", gap=96, pad=120, fill=BOARD_BG, sw="hug", x=0, y=0)
     head = vstack(board, "title", gap=8, sw="hug")
-    text(head, "SEOLens, design v0.1", 56, 800, "#1A2550", fill=False)
-    text(head, "Side panel at 360 px, light and dark. Every screen is auto layout: resize a panel and it reflows.",
-         20, 400, "#44507A", fill=False)
+    text(head, "SEOLens, design v0.2", 56, 800, "#1A2550", fill=False)
+    text(head, f"The full report opens in its own tab ({DASH_W} px); the toolbar icon opens a quick view "
+               f"({POPUP_W} px). Light and dark. Every screen is auto layout.", 20, 400, "#44507A", fill=False)
 
-    top = hstack(board, "brand and resizing", gap=96, cross="min", sw="hug")
+    top = hstack(board, "brand, quick view and resizing", gap=96, cross="min", sw="hug")
     brand(top)
-    wide = vstack(top, "Resizing", gap=16, sw="hug")
-    text(wide, "The same summary at 560 px", 20, 700, "#1A2550", fill=False)
-    summary(wide, "Light / Summary at 560 px", 560)
-
-    pages = hstack(board, "on a page", gap=96, cross="min", sw="hug")
     for mode in ("Light", "Dark"):
-        col = vstack(pages, f"browser {mode.lower()}", gap=16, sw="hug")
-        text(col, f"Link highlighting on the page, {mode.lower()} theme", 20, 700, "#1A2550", fill=False)
-        win = browser(col, f"{mode} / Link highlighting")
+        col = vstack(top, f"quick view {mode.lower()}", gap=16, sw="hug")
+        text(col, f"Quick view, {mode.lower()} theme", 20, 700, "#1A2550", fill=False)
+        pop = quick_view(col, f"{mode} / Quick view")
         if mode == "Dark":
-            set_mode(win, "Dark")
+            set_mode(pop, "Dark")
+    col = vstack(top, "Resizing", gap=16, sw="hug")
+    text(col, "The same overview at 1024 px", 20, 700, "#1A2550", fill=False)
+    overview(col, "Light / Overview at 1024 px", 1024)
 
-    screens_block(board, "Light")
-    screens_block(board, "Dark")
+    scenes = hstack(board, "in the browser", gap=96, cross="min", sw="hug")
+    for title, fn in (("1. The toolbar icon opens the quick view", quick_view_scene),
+                      ("2. “Open full report” opens a new tab", report_scene),
+                      ("3. “Highlight links” marks them on the page", highlight_scene)):
+        col = vstack(scenes, title, gap=16, sw="hug")
+        text(col, title, 20, 700, "#1A2550", fill=False)
+        fn(col)
+
+    dashboards_block(board, "Light")
+    dashboards_block(board, "Dark")
     return steps
 
 
