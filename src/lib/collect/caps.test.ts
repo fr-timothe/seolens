@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import { MAX_HEADINGS, readHeadings } from './headings';
 import { MAX_BLOCKS, MAX_DATA, readJsonLd, TOO_LARGE } from './json-ld';
-import { capHref, internalTargets, isTruncatedHref, MAX_HREF, readLinks } from './links';
+import { capHref, internalTargets, isTruncatedHref, MAX_HREF, MAX_LINK_CHARS, readLinks } from './links';
 import { createSelectorBuilder } from './selector';
 
 const PAGE = 'https://www.example.com/a';
@@ -48,6 +48,17 @@ describe('href cap', () => {
       urls: ['https://www.example.com/c'],
       skipped: 0,
     });
+  });
+
+  test('stops keeping links past MAX_LINK_CHARS', () => {
+    const long = `/b?q=${'x'.repeat(3000)}`;
+    const anchors = Array.from({ length: 1500 }, (_, i) => `<a href="${long}${i}">l</a>`).join('');
+    const page = doc(`<html><body>${anchors}</body></html>`);
+    const links = readLinks(page, PAGE, null, createSelectorBuilder(page));
+    const kept = links.reduce((sum, l) => sum + l.href.length + l.text.length + l.selector.length, 0);
+    expect(links.length).toBeLessThan(1500);
+    expect(kept).toBeLessThanOrEqual(MAX_LINK_CHARS);
+    expect(links.length).toBeGreaterThan(1000);
   });
 });
 

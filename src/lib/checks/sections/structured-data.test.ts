@@ -26,6 +26,14 @@ describe('structuredDataChecks', () => {
     expect(byId(r, 'structured-data.valid')).toMatchObject({ status: 'pass', found: 'WebPage, WebSite' });
   });
 
+  test('a block too large to keep is information, not a parse error', () => {
+    const s = blankSnapshot();
+    s.jsonLd = [{ source: '{"@graph":[', data: null, error: 'Too large to keep (180 kB)', inRaw: true }];
+    const r = structuredDataChecks(s);
+    expect(ids(r)).toEqual(['structured-data.too-large:info']);
+    expect(byId(r, 'structured-data.too-large').found).toStartWith('Too large to keep (180 kB)');
+  });
+
   test('a block without schema.org context fails', () => {
     const s = blankSnapshot();
     s.jsonLd = [block({ '@type': 'Organization', name: 'X' })];

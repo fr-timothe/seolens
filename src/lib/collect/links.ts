@@ -4,7 +4,8 @@
 //          whether the raw HTML has them; and the internal URLs whose
 //          status the collector checks. Long hrefs are cut, so one page
 //          cannot fill storage.session.
-// Exports: MAX_LINKS, MAX_HREF, TRUNCATED_MARK, capHref, isTruncatedHref,
+// Exports: MAX_LINKS, MAX_LINK_CHARS, MAX_HREF, TRUNCATED_MARK, capHref,
+//          isTruncatedHref,
 //          rawHrefs, readLinks, internalTargets
 // Depends: collect/doc-facts, collect/text, collect/url, collect/selector,
 //          model/snapshot
@@ -17,6 +18,12 @@ import { isHttpUrl, resolveUrl, stripFragment } from './url';
 
 /** Links kept in a snapshot; a page with more keeps the first ones. */
 export const MAX_LINKS = 5000;
+/**
+ * Characters of href, text and selector kept for all links together
+ * (2.5 million, about 5 MB as UTF-16): 5,000 links of 2,048 characters
+ * would fill storage.session's 10 MB. Past it, later links are left out.
+ */
+export const MAX_LINK_CHARS = 2_500_000;
 /** Characters of an href kept (2,048, the longest URL crawlers commonly take). */
 export const MAX_HREF = 2048;
 /**
@@ -62,8 +69,8 @@ function accessibleText(a: Element): Pick<LinkFact, 'text' | 'textSource'> {
 }
 
 /**
- * The links of `doc` (the live page at `pageUrl`), MAX_LINKS at most, each
- * href cut by capHref.
+ * The links of `doc` (the live page at `pageUrl`), MAX_LINKS at most and
+ * MAX_LINK_CHARS together, each href cut by capHref.
  * `inRaw` is true when `raw` holds the same resolved href; when the raw HTML
  * could not be read (`raw` null) it is true, so no link is blamed on JavaScript.
  */
@@ -74,24 +81,28 @@ export function readLinks(
   selectorOf: SelectorBuilder,
 ): LinkFact[] {
   const host = new URL(pageUrl).host;
-  return Array.from(doc.querySelectorAll('a[href]'))
-    .slice(0, MAX_LINKS)
-    .map((a) => {
-      const attr = (a.getAttribute('href') ?? '').trim();
-      const resolved = resolveUrl(attr, doc.baseURI || pageUrl);
-      const parsed = resolved ? new URL(resolved) : null;
-      const isScript = parsed?.protocol === 'javascript:';
-      const href = isScript || !resolved ? attr : resolved;
-      return {
-        href: capHref(href),
-        ...accessibleText(a),
-        rel: relTokens(a),
-        internal: parsed !== null && parsed.host === host && isHttpUrl(resolved!),
-        protocol: parsed?.protocol ?? '',
-        selector: selectorOf(a),
-        inRaw: raw === null || (resolved !== null && raw.has(resolved)),
-      };
-    });
+  const links: LinkFact[] = [];
+  let chars = 0;
+  for (const a of Array.from(doc.querySelectorAll('a[href]')).slice(0, MAX_LINKS)) {
+    const attr = (a.getAttribute('href') ?? '').trim();
+    const resolved = resolveUrl(attr, doc.baseURI || pageUrl);
+    const parsed = resolved ? new URL(resolved) : null;
+    const isScript = parsed?.protocol === 'javascript:';
+    const href = isScript || !resolved ? attr : resolved;
+    const link: LinkFact = {
+      href: capHref(href),
+      ...accessibleText(a),
+      rel: relTokens(a),
+      internal: parsed !== null && parsed.host === host && isHttpUrl(resolved!),
+      protocol: parsed?.protocol ?? '',
+      selector: selectorOf(a),
+      inRaw: raw === null || (resolved !== null && raw.has(resolved)),
+    };
+    chars += link.href.length + link.text.length + link.selector.length;
+    if (chars > MAX_LINK_CHARS) break;
+    links.push(link);
+  }
+  return links;
 }
 
 /**

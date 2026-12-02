@@ -15,7 +15,7 @@
   import Note from '../../../components/Note.svelte';
   import Section from '../../../components/Section.svelte';
   import StatusIcon from '../../../components/StatusIcon.svelte';
-  import { itemTypes, jsonLdItems } from '../../../lib/checks/jsonld';
+  import { isTooLarge, itemTypes, jsonLdItems } from '../../../lib/checks/jsonld';
   import { ruleFor } from '../../../lib/checks/schema-rules';
   import type { JsonLdBlock } from '../../../lib/model/snapshot';
   import { getReportState } from '../../../lib/ui/context';
@@ -38,7 +38,10 @@
   const views: BlockView[] = $derived(ctx.report!.snapshot.jsonLd.map(viewOf));
 
   function viewOf(block: JsonLdBlock): BlockView {
-    if (block.error) return { block, title: 'Invalid JSON', items: [], lines: block.source.split('\n') };
+    if (block.error) {
+      const title = isTooLarge(block) ? 'Too large to check' : 'Invalid JSON';
+      return { block, title, items: [], lines: block.source.split('\n') };
+    }
     const items = jsonLdItems(block.data).map((item) => {
       const types = itemTypes(item);
       const rule = ruleFor(types);

@@ -11,7 +11,7 @@ import type { TestResult } from '../../model/types';
 import type { PageSnapshot } from '../../model/snapshot';
 import { makeTest } from '../result';
 import { joinWords, plural, shorten } from '../format';
-import { isObject, itemTypes, jsonLdItems, type JsonObject } from '../jsonld';
+import { isObject, isTooLarge, itemTypes, jsonLdItems, type JsonObject } from '../jsonld';
 import { missingRecommended, missingRequired, ruleFor, type SchemaRule } from '../schema-rules';
 
 const S = 'structured-data';
@@ -50,9 +50,21 @@ function snippet(item: JsonObject, add: string[], s: PageSnapshot): string {
 }
 
 function syntaxTests(s: PageSnapshot): TestResult[] {
-  const broken = s.jsonLd.filter((b) => b.error !== null);
+  const large = s.jsonLd.filter(isTooLarge);
+  const broken = s.jsonLd.filter((b) => b.error !== null && !isTooLarge(b));
   const valid = s.jsonLd.filter((b) => b.error === null);
   const out: TestResult[] = [];
+  if (large.length > 0) {
+    out.push(
+      makeTest(S, 'too-large', 'info', large.length === 1 ? 'A JSON-LD block is too large to check' : `${large.length} JSON-LD blocks are too large to check`, {
+        measure: `${large.length} of ${plural(s.jsonLd.length, 'block')}`,
+        says: 'The block is valid JSON, but SEOLens keeps at most 100 kB of each block, so its types and fields are not checked.',
+        found: large.map((b) => `${b.error}\n${shorten(b.source, 120)}`).join('\n\n'),
+        mono: true,
+        fix: 'Test this block with the Rich Results Test.',
+      }),
+    );
+  }
   if (broken.length > 0) {
     out.push(
       makeTest(S, 'syntax', 'fail', broken.length === 1 ? 'A JSON-LD block is not valid JSON' : `${broken.length} JSON-LD blocks are not valid JSON`, {

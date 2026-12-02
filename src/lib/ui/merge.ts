@@ -5,9 +5,10 @@
 //          their origins. Pure: returns a new snapshot.
 // Exports: alternatesToCheck, externalUrlsToCheck, mergeHreflang,
 //          mergeExternalStatus
-// Depends: model/snapshot, remote
+// Depends: model/snapshot, remote, collect/links
 // ==============================================================
 import type { HreflangFact, LinkStatus, PageSnapshot } from '../model/snapshot';
+import { isTruncatedHref } from '../collect/links';
 import { originPattern } from '../remote';
 
 function allowed(url: string, origins: readonly string[]): boolean {
@@ -23,12 +24,12 @@ export function alternatesToCheck(snapshot: PageSnapshot, origins: readonly stri
   return snapshot.hreflang.filter((h) => !h.sameOrigin && allowed(h.href, origins));
 }
 
-/** Unique http(s) URLs of external links that `origins` now covers. */
+/** Unique http(s) URLs of external links that `origins` now covers; hrefs the collector cut are left out. */
 export function externalUrlsToCheck(snapshot: PageSnapshot, origins: readonly string[]): string[] {
   const urls = snapshot.links
     .filter((l) => !l.internal && (l.protocol === 'https:' || l.protocol === 'http:'))
     .map((l) => l.href)
-    .filter((href) => allowed(href, origins));
+    .filter((href) => !isTruncatedHref(href) && allowed(href, origins));
   return [...new Set(urls)];
 }
 
