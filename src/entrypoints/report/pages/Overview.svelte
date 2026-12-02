@@ -56,7 +56,7 @@
   <StatTile status="pass" label="Passed" value={n.pass} caption="And {formatNumber(n.info)} for information" />
 </div>
 
-<div class="columns">
+<div class="columns" style:--side="400px">
   <Section title="Fix first">
     {#snippet action()}
       {#if total > 0}
@@ -145,19 +145,6 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
-  }
-
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
-    gap: 24px;
-    align-items: start;
-  }
-
-  @media (max-width: 1199px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   .problems {

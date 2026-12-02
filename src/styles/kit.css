@@ -4,7 +4,8 @@
             chips, cards, rows, code blocks, tables, notes and banners.
             Components add structure; these classes carry the look.
    Exports: .btn (.primary .ghost .small .full), .chip (.tone-*), .card,
-            .rows, .code, .table, .note, .banner, .line-row, .found
+            .rows, .code, .table, .note, .banner, .line-row, .found,
+            .columns (--side), .stack
    Depends: styles/theme
    ============================================================== */
 
@@ -319,4 +320,27 @@
 .banner.tone-pass,
 .banner.tone-neutral {
   color: var(--ink);
+}
+
+/* --- Page layout ------------------------------------------------------------------------------ */
+
+/* The main column and a side column of var(--side) px; one column under 1200 px. */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side, 420px);
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 1199px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
 }

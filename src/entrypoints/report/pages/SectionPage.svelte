@@ -103,25 +103,3 @@
 {:else if section === 'links'}<LinksBelow {link} />
 {:else if section === 'readability'}<ReadabilityBelow />
 {/if}
-
-<style>
-  .columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--side);
-    gap: 24px;
-    align-items: start;
-  }
-
-  @media (max-width: 1199px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  .stack {
-    display: flex;
-    flex-direction: column;
-    gap: 28px;
-    min-width: 0;
-  }
-</style>
