@@ -6,9 +6,11 @@
 // Exports: AiCrawlerRow, aiCrawlerTable, ReadabilityStats, readabilityStats,
 //          contrastRatio, formatRatio, contrastThreshold, Rating, MetricId,
 //          CWV_THRESHOLDS, rate
-// Depends: model/snapshot
+// Depends: model/snapshot, checks/ai-bots, checks/readability-text
 // ==============================================================
 import type { PageSnapshot } from '../model/snapshot';
+import { computeAiCrawlerTable } from './ai-bots';
+import { computeReadability } from './readability-text';
 
 // --- AI crawlers --------------------------------------------------------------------------------
 
@@ -25,8 +27,7 @@ export interface AiCrawlerRow {
 
 /** One row per known AI crawler, from the snapshot's robots.txt and the page's path. */
 export function aiCrawlerTable(snapshot: PageSnapshot): AiCrawlerRow[] {
-  void snapshot;
-  return []; // Stub: implemented with the tests.
+  return computeAiCrawlerTable(snapshot);
 }
 
 // --- Readability --------------------------------------------------------------------------------
@@ -45,9 +46,7 @@ export interface ReadabilityStats {
 
 /** Statistics of `text` (blocks separated by "\n"), with the formula for `lang` ("en", "fr-FR"...). */
 export function readabilityStats(text: string, lang: string | null): ReadabilityStats {
-  void text;
-  void lang;
-  return { words: 0, sentences: 0, avgSentenceWords: 0, longSentences: [], score: null, scale: null };
+  return computeReadability(text, lang);
 }
 
 // --- Contrast (WCAG 2.2) ------------------------------------------------------------------------
@@ -92,6 +91,7 @@ export const CWV_THRESHOLDS: Readonly<Record<MetricId, readonly [number, number]
   ttfb: [800, 1800],
 };
 
+/** The web.dev rating of `value` for `metric`: good, needs improvement or poor. */
 export function rate(metric: MetricId, value: number): Rating {
   const [good, poor] = CWV_THRESHOLDS[metric];
   return value <= good ? 'good' : value <= poor ? 'needs-improvement' : 'poor';
