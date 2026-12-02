@@ -1,0 +1,322 @@
+/* ==============================================================
+   Name:    styles/kit
+   Goal:    The shared visual primitives of design/src/ui.py: buttons,
+            chips, cards, rows, code blocks, tables, notes and banners.
+            Components add structure; these classes carry the look.
+   Exports: .btn (.primary .ghost .small .full), .chip (.tone-*), .card,
+            .rows, .code, .table, .note, .banner, .line-row, .found
+   Depends: styles/theme
+   ============================================================== */
+
+/* --- Buttons ---------------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn.small {
+  padding: 5px 11px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.btn.primary {
+  border-color: var(--marker);
+  background: var(--marker);
+  color: var(--marker-ink);
+  font-weight: 700;
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.btn.full {
+  width: 100%;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: var(--marker-ink);
+}
+
+.btn.ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* --- Chips ------------------------------------------------------------------------------------ */
+
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.has-icon {
+  padding-left: 6px;
+}
+
+.chip.strong {
+  font-weight: 700;
+}
+
+.chip.size-11 {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.chip.size-13 {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.tone-fail {
+  background: var(--fail-bg);
+  color: var(--fail);
+}
+
+.tone-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.tone-pass {
+  background: var(--pass-bg);
+  color: var(--pass);
+}
+
+.tone-info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.tone-marker {
+  background: var(--marker);
+  color: var(--marker-ink);
+}
+
+.tone-neutral,
+.tone-lock {
+  background: var(--sunken);
+  color: var(--ink-2);
+}
+
+/* --- Cards and rows --------------------------------------------------------------------------- */
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.card.padded {
+  padding: 16px;
+}
+
+/* Rows inside a card: a line between them, none above the first. */
+.rows > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.line-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+}
+
+.line-row .label {
+  flex: 1;
+  min-width: 0;
+}
+
+.line-row .value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.found {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.found.mono {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* --- Code ------------------------------------------------------------------------------------- */
+
+.code {
+  display: block;
+  overflow: auto;
+  padding: 8px 4px;
+  border-radius: 8px;
+  background: var(--sunken);
+  color: var(--ink);
+  font: 400 12px/16px var(--font-mono);
+}
+
+.code .line {
+  display: flex;
+  gap: 8px;
+  min-width: max-content;
+  padding: 1px 8px;
+  border-radius: 4px;
+  white-space: pre;
+}
+
+.code .num {
+  flex: none;
+  min-width: 2ch;
+  color: var(--ink-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.code .mark-marker {
+  background: var(--marker-soft);
+}
+
+.code .mark-fail {
+  background: var(--fail-bg);
+}
+
+.code .mark-pass {
+  background: var(--pass-bg);
+}
+
+.code .mark-warn {
+  background: var(--warn-bg);
+}
+
+/* --- Tables ----------------------------------------------------------------------------------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  padding: 10px 16px;
+  background: var(--sunken);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: left;
+}
+
+.table td {
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table .clip {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Notes and banners ------------------------------------------------------------------------ */
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.note > :first-child {
+  flex: none;
+  margin-top: 1px;
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.banner .banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner .banner-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.banner .banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.banner.tone-fail,
+.banner.tone-warn,
+.banner.tone-info,
+.banner.tone-pass,
+.banner.tone-neutral {
+  color: var(--ink);
+}
