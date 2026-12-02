@@ -38,6 +38,31 @@
     { value: 'dark', label: 'Dark' },
   ] as const;
 
+  // Every third-party asset bundled in the extension; keep in step with CREDITS.md.
+  const CREDITS = [
+    {
+      name: 'Atkinson Hyperlegible Next',
+      author: 'Braille Institute, designed by Applied Design Works and Letters from Sweden',
+      license: 'SIL Open Font License 1.1',
+      url: 'https://github.com/googlefonts/atkinson-hyperlegible-next',
+    },
+    {
+      name: 'Atkinson Hyperlegible Mono',
+      author: 'Braille Institute, designed by Applied Design Works and Letters from Sweden',
+      license: 'SIL Open Font License 1.1',
+      url: 'https://github.com/googlefonts/atkinson-hyperlegible-next-mono',
+    },
+    { name: 'Lucide icons', author: 'Lucide Icons and Contributors', license: 'ISC License', url: 'https://github.com/lucide-icons/lucide' },
+    {
+      name: 'Feather icons, the base of some Lucide icons',
+      author: 'Cole Bemis',
+      license: 'MIT License',
+      url: 'https://github.com/feathericons/feather',
+    },
+    { name: 'Svelte', author: 'Svelte Contributors', license: 'MIT License', url: 'https://github.com/sveltejs/svelte' },
+    { name: 'WXT and @wxt-dev/browser', author: 'Aaron Klinker', license: 'MIT License', url: 'https://github.com/wxt-dev/wxt' },
+  ] as const;
+
   const firefox = import.meta.env.BROWSER === 'firefox';
   const preview = isPreview();
 
@@ -144,10 +169,18 @@
         </span>
       </div>
     </Section>
-    <Note icon="info">
-      SEOLens {version}. Open source, no account, no telemetry. Fonts: Atkinson Hyperlegible Next and Mono (SIL Open
-      Font License 1.1). Icons: Lucide (ISC License).
-    </Note>
+    <Section title="Credits">
+      <ul class="card padded credits">
+        {#each CREDITS as credit (credit.name)}
+          <li class="words">
+            <span class="name">{credit.name}</span>
+            <span class="hint">{credit.author}. {credit.license}.</span>
+            <a class="hint" href={credit.url} target="_blank" rel="noreferrer">{credit.url.replace('https://', '')}</a>
+          </li>
+        {/each}
+      </ul>
+    </Section>
+    <Note icon="info">SEOLens {version}. Open source, no account, no telemetry.</Note>
   </div>
 </div>
 
@@ -211,6 +244,17 @@
   .text {
     margin: 0;
     line-height: 22px;
+  }
+
+  .credits {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    list-style: none;
+  }
+
+  .credits a {
+    overflow-wrap: anywhere;
   }
 
   .plugin {

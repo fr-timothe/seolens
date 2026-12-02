@@ -343,6 +343,24 @@ interface ProviderPlugin {
    (the background does the work), and `tabs.onUpdated` reporting `status`
    without the `tabs` permission in both browsers.
 
+Results from the first build (version 0.1, 2026-12-02), driven over the
+DevTools protocol in Chromium 151 and WebDriver BiDi in Firefox 158:
+
+- Point 1: in Chromium, with the grant from a toolbar click, the report tab
+  ran `executeScript` on the page's tab while it was the active tab: link
+  highlighting, and the live Core Web Vitals every 2 s. Firefox was tested with
+  a test copy that declares `host_permissions`, because BiDi cannot click the
+  toolbar button; the `activeTab` path in Firefox is still to check by hand.
+- Point 4: the isolated world is not used for metrics; `perf.js` runs with
+  `world: "MAIN"` and returned LCP, CLS and TTFB in both browsers (Firefox has
+  no CLS).
+- Point 6: in Chromium, `tabs.onUpdated` reported `status: "loading"` without
+  the `tabs` permission (the report showed "This page has changed"), and
+  `tabs.onRemoved` dropped the stored report.
+- Points 2, 3 and 5, and the popup closing early, are not checked yet.
+- Restricted pages (`chrome://version`) show the quick view's explanation, and
+  the "Full report" toolbar setting opens the report without the popup.
+
 Sources for the reported behaviours:
 [action API](https://developer.chrome.com/docs/extensions/reference/api/action),
 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab),
