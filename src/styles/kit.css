@@ -240,7 +240,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.table th {
+/* Column headers only: row headers in tbody look like cells. */
+.table thead th {
   padding: 10px 16px;
   background: var(--sunken);
   color: var(--ink-3);

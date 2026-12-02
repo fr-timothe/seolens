@@ -106,6 +106,11 @@
 </Section>
 
 <style>
+  /* Before and after side by side, at the same width. */
+  table {
+    table-layout: fixed;
+  }
+
   .label-col {
     width: 180px;
   }
